@@ -15,6 +15,8 @@ Suppose a child has “prepare” and “finish” stages. Host cancellation aft
 
 Managed-stream pass-through outlets have an independent completion relationship. An empty child can pass its inlet stream directly to its outlet and save the Sub result while the actual source continues producing. That result stores a reference and does not publish the writer's EOF. After process exit, the confirmed Sub does not rerun; a resumable source continues from its reliable Position, sharing one endpoint, generation, pending tail, and acknowledgement ledger with the restored outlet. Recovery rejects active sources that have not declared resumability. Completed sources only rebuild their unacknowledged tail.
 
+When a mount aspect catches an already confirmed child failure during recovery, its outlet can still pass the parent source through intervening mounts that have no effective aspects. This path requires a Core with `CheckpointChild.ScopeFailureWithNestedPassThrough` and the Durable source validation described here. The intervening mounts may not have persisted scopes yet, and Durable still checks the actual source identity. New records containing such references require a Durable version with that validation.
+
 Loading still validates retained history from failed attempts, checking the source, generation, and known state. It neither requires those invalidated sources to remain resumable nor treats their later real failure as record corruption. Resumability and valid-ancestor requirements apply when preparing actual recovery for a valid scope. Nodes from failed old scopes do not run again.
 
 ## 1. Create an example module

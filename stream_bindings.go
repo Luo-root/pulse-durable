@@ -47,8 +47,19 @@ func (s *runState) streamComesFrom(scopeID, key string, source StreamIDRecord, s
 					continue
 				}
 				for _, binding := range gs.binds[producer] {
-					if !binding.In && binding.Parent == key && s.streamComesFrom(childID, binding.Child, source, seen) {
+					if binding.In || binding.Parent != key {
+						continue
+					}
+					if s.streamComesFrom(childID, binding.Child, source, seen) {
 						return true
+					}
+					// 已确认失败的子图不会重跑。内层透传可能从未建过作用域，
+					// 但只能沿它的接线回到本层实际来源，不能认领子图内部的写端。
+					if s.hasScopeFailure(childID) {
+						inlet := s.def.streamInlet(child, binding.Child, make(map[streamInletKey]bool))
+						if parent := gs.parentStreamKey(producer, inlet); parent != "" && s.streamComesFrom(scopeID, parent, source, seen) {
+							return true
+						}
 					}
 				}
 			}
@@ -67,10 +78,45 @@ func (s *runState) streamComesFrom(scopeID, key string, source StreamIDRecord, s
 	if parentSchema == nil {
 		return false
 	}
-	for _, binding := range parentSchema.binds[root.NodeID] {
-		if binding.In && !binding.Fixed && binding.Child == key && s.streamComesFrom(root.Parent, binding.Parent, source, seen) {
-			return true
+	key = parentSchema.parentStreamKey(root.NodeID, key)
+	return key != "" && s.streamComesFrom(root.Parent, key, source, seen)
+}
+
+func (g *graphSchema) parentStreamKey(node, inlet string) string {
+	for _, binding := range g.binds[node] {
+		if binding.In && !binding.Fixed && binding.Child == inlet {
+			return binding.Parent
 		}
 	}
-	return false
+	return ""
+}
+
+type streamInletKey struct {
+	loc location
+	key string
+}
+
+// streamInlet 只回溯静态透传。任何实际写端仍须由持久作用域和来源记录证明。
+func (d *definition) streamInlet(loc location, key string, seen map[streamInletKey]bool) string {
+	visit := streamInletKey{loc, key}
+	if key == "" || seen[visit] {
+		return ""
+	}
+	seen[visit] = true
+	gs := d.graphs[loc]
+	if gs.inputs[key].Element != nil {
+		return key
+	}
+	producer := gs.producers[key]
+	child, ok := gs.children[producer]
+	if !ok {
+		return ""
+	}
+	for _, binding := range gs.binds[producer] {
+		if !binding.In && binding.Parent == key {
+			inlet := d.streamInlet(child, binding.Child, seen)
+			return d.streamInlet(loc, gs.parentStreamKey(producer, inlet), seen)
+		}
+	}
+	return ""
 }

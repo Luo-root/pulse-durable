@@ -94,12 +94,18 @@ func TestFailedStreamSaveFailureAndLegacyConvergence(t *testing.T) {
 			p := newStreamProtocol(t)
 			ctx := context.Background()
 			saved := cloneRecord(p.s.record)
+			if p.s.hasScopeFailure(saved.RootScope) {
+				t.Fatal("initial root failure index is not empty")
+			}
 			fault := errors.New("save unavailable")
 			p.s.session = &terminalFaultSession{Session: p.s.session, after: after, failure: fault}
 			err := p.s.finishStream(ctx, pulse.CheckpointStreamFinish{Site: p.site, Attempt: p.source.Scope,
 				Stream: p.input.Stream.ID, Terminal: pulse.StreamFailed})
 			if !errors.Is(err, fault) || !reflect.DeepEqual(saved, p.s.record) {
 				t.Fatal("uncertain Save advanced memory or lost error")
+			}
+			if p.s.hasScopeFailure(saved.RootScope) {
+				t.Fatal("uncertain Save advanced the failure index")
 			}
 			stored, err := p.s.session.Load(ctx)
 			if err != nil {
@@ -122,6 +128,9 @@ func TestFailedStreamSaveFailureAndLegacyConvergence(t *testing.T) {
 			stream.Stream.Terminal = terminal
 			p.s.record.Streams[key] = stream
 			replaceMemoryFixture(p.s.session, p.s.record)
+			if p.s.hasScopeFailure(p.s.record.RootScope) {
+				t.Fatal("legacy stream terminal was indexed before its owner failed")
+			}
 			if err := p.s.validateLoaded(); err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +139,7 @@ func TestFailedStreamSaveFailureAndLegacyConvergence(t *testing.T) {
 				t.Fatal(err)
 			}
 			if terminal == "failed" {
-				if p.s.record.Attempts[p.source.Scope].State != AttemptFailed || p.s.record.Revision != before.Revision+1 {
+				if p.s.record.Attempts[p.source.Scope].State != AttemptFailed || p.s.record.Revision != before.Revision+1 || !p.s.hasScopeFailure(before.RootScope) {
 					t.Fatal("legacy failure not reconciled")
 				}
 			} else if !reflect.DeepEqual(before, p.s.record) || p.s.scopeFailure(before.RootScope) != nil {
