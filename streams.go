@@ -413,12 +413,27 @@ func (s *runState) reconcileFailedStreams(ctx context.Context) error {
 // 只有失败的节点根才是最终作用域失败；内部 Retry 失败及
 // 已取消流均不能证明这一点，也不消耗祖先预算。
 func (s *runState) scopeFailure(scope string) error {
-	for _, attempt := range s.record.Attempts {
-		if attempt.Parent == scope && attempt.Boundary == "" && attempt.State == AttemptFailed {
-			return &pulse.CheckpointScopeFailure{Scope: scope}
-		}
+	if s.hasScopeFailure(scope) {
+		return &pulse.CheckpointScopeFailure{Scope: scope}
 	}
 	return nil
+}
+
+func (s *runState) hasScopeFailure(scope string) bool {
+	if s.failedScopes == nil {
+		s.failedScopes = make(map[string]struct{})
+		for _, attempt := range s.record.Attempts {
+			s.indexScopeFailure(attempt)
+		}
+	}
+	_, failed := s.failedScopes[scope]
+	return failed
+}
+
+func (s *runState) indexScopeFailure(attempt AttemptRecord) {
+	if attempt.Boundary == "" && attempt.State == AttemptFailed {
+		s.failedScopes[attempt.Parent] = struct{}{}
+	}
 }
 
 // 引用可以早于实际来源的成功终态、读取组 Stop 或恢复升代际；每条历史仍须

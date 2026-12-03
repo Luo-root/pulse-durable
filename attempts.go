@@ -27,6 +27,8 @@ type runState struct {
 	// summaryIndex 只缓存已通过恢复校验的预算高水位；RunRecord 仍是事实源。
 	// 摘要变更确认后清空，下一次访问重新构建，不在每次消息操作扫描历史。
 	summaryIndex *recoverySummaryIndex
+	// 节点根确认失败后不会再改变或随 Retry 压缩删除。按需从记录建立，确认增量后更新。
+	failedScopes map[string]struct{}
 }
 
 func (s *runState) hooks() pulse.CheckpointHooks {

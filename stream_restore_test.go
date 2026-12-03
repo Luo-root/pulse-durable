@@ -823,3 +823,59 @@ func TestOrdinaryCheckpointStillRequiresProducer(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedChildStreamReferenceWithoutRelayScope(t *testing.T) {
+	root := testGraph(t, "root")
+	child := testGraph(t, "child")
+	relay := testGraph(t, "relay")
+	source, other := pulse.NewKey[pulse.Stream[int]]("source"), pulse.NewKey[pulse.Stream[int]]("other")
+	inlet, inner := pulse.NewKey[pulse.Stream[int]]("inlet"), pulse.NewKey[pulse.Stream[int]]("inner")
+	relayed, out := pulse.NewKey[pulse.Stream[int]]("relayed"), pulse.NewKey[pulse.Stream[int]]("out")
+	fixedOut := pulse.NewKey[pulse.Stream[int]]("fixed-out")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(relay.DeclareInput(pulse.NewPort(inner)))
+	check(relay.DeclareOutput(pulse.NewPort(inner)))
+	check(child.DeclareInput(pulse.NewPort(inlet)))
+	check(child.DeclareOutput(pulse.NewPort(relayed), pulse.NewPort(fixedOut)))
+	check(pulse.Sub(child, "relay", "", []pulse.SubBind{pulse.In(inlet, inner), pulse.Out(inner, relayed)}, relay))
+	check(pulse.Sub(child, "fixed", "", []pulse.SubBind{pulse.FixSkip(inner), pulse.Out(inner, fixedOut)}, relay))
+	testAdd(t, child, pulse.NewNode("fail", "", nil, nil, nil))
+	testAdd(t, root, pulse.NewNode("source", "", nil, pulse.Provides(source, other), nil))
+	check(root.DeclareOutput(pulse.NewPort(out), pulse.NewPort(fixedOut), pulse.NewPort(other)))
+	check(pulse.Sub(root, "mount", "", []pulse.SubBind{
+		pulse.In(source, inlet), pulse.Out(relayed, out), pulse.Out(fixedOut, fixedOut),
+	}, child))
+
+	def, err := inspectDefinition(root, NewCodecs().snapshot())
+	check(err)
+	mount := def.graphs[def.root].children["mount"]
+	state := &runState{def: def, record: RunRecord{
+		RootScope: "root",
+		Scopes: map[string]ScopeRecord{
+			"root":  {Graph: def.root.graph, Path: def.root.path},
+			"mount": {Graph: mount.graph, Path: mount.path},
+		},
+		Attempts: map[string]AttemptRecord{
+			"mount": {Parent: "root", NodeID: "mount", Index: 1, Limit: 1, State: AttemptActive},
+		},
+	}}
+	real := StreamIDRecord{Scope: "root", NodeID: "source", Key: source.Name()}
+	if state.streamComesFrom("root", out.Name(), real, make(map[string]bool)) {
+		t.Fatal("unconfirmed child failure permitted an unopened relay")
+	}
+	state.record.Attempts["fail"] = AttemptRecord{Parent: "mount", NodeID: "fail", Index: 1, Limit: 1, State: AttemptFailed}
+	state = &runState{def: def, record: state.record}
+	if !state.streamComesFrom("root", out.Name(), real, make(map[string]bool)) {
+		t.Fatal("failed child lost a source through the unopened relay")
+	}
+	unrelated := StreamIDRecord{Scope: "root", NodeID: "source", Key: other.Name()}
+	if state.streamComesFrom("root", out.Name(), unrelated, make(map[string]bool)) ||
+		state.streamComesFrom("root", fixedOut.Name(), real, make(map[string]bool)) {
+		t.Fatal("a different source or a fixed inlet passed the wiring check")
+	}
+}

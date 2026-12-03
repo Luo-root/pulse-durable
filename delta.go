@@ -227,6 +227,13 @@ func (s *runState) applyDelta(ctx context.Context, tx *recordTransaction) (err e
 	if len(tx.summaries) != 0 {
 		s.summaryIndex = nil
 	}
+	if s.failedScopes != nil {
+		for _, op := range tx.attempts {
+			if !op.remove {
+				s.indexScopeFailure(op.value)
+			}
+		}
+	}
 	s.updateMessageIndex(tx)
 	return nil
 }

@@ -68,6 +68,10 @@ func (s *runState) openChildLocked(ctx context.Context, req pulse.CheckpointChil
 		}
 	}
 	if err := s.scopeFailure(req.Attempt); err != nil {
+		// 旧 Core 沿用原信号。新版通过请求上的方法启用未创建内层作用域的透传。
+		if supported, ok := any(req).(interface{ ScopeFailureWithNestedPassThrough() error }); ok {
+			return nil, supported.ScopeFailureWithNestedPassThrough()
+		}
 		return nil, err
 	}
 	return s.decodeScope(req.Attempt)
