@@ -50,7 +50,7 @@ func inspectDefinition(g *pulse.Graph, codecs map[reflect.Type]codecEntry) (*def
 	if g == nil {
 		return nil, fmt.Errorf("durable: graph is required")
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		return nil, err
 	}
 	top := g.Topology()
