@@ -18,7 +18,7 @@ Outputs are published to downstream nodes after storage confirms the checkpoint 
 
 ## Install
 
-This page describes the **current unreleased source checkout**, requiring **Go 1.26 or later**. The root module depends on Pulse **v0.5.2**. Validate current examples through the source workspace in [Contributing](CONTRIBUTING.md).
+This page describes the **current unreleased source checkout**, requiring **Go 1.26 or later**. The root module pins its Pulse dependency in `go.mod`. Validate current examples through the source workspace in [Contributing](CONTRIBUTING.md).
 
 Check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for tag status. Downloadable root development commit `v0.1.1-0.20261108162459-ccc90d4b53c3` includes this round's root contract. It is a public commit pseudo-version, not a release tag:
 

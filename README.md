@@ -23,7 +23,7 @@ Pulse Durable 为 [Pulse](https://github.com/Luo-root/pulse) 工作流提供检�
 
 ## 安装
 
-本文描述当前**尚未发布的源码 checkout**，需要 **Go 1.26 或更高版本**，根模块依赖 Pulse **v0.5.2**。当前示例按[贡献指南](CONTRIBUTING.md)使用源码工作区验证。
+本文描述当前**尚未发布的源码 checkout**，需要 **Go 1.26 或更高版本**，根模块的 Pulse 依赖见 `go.mod`。当前示例按[贡献指南](CONTRIBUTING.md)使用源码工作区验证。
 
 相应 tag 的状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准。当前可下载的根开发提交是 `v0.1.1-0.20261108162459-ccc90d4b53c3`，包含本轮根包契约；它是公开提交伪版本，不是发布 tag：
 

@@ -1,6 +1,6 @@
 # 安装
 
-本文说明当前**未发 tag 的开发源码**与公开安装版本的关系，需要 **Go 1.26+**，当前根模块依赖 **Pulse v0.5.2**。现行存储契约包含无格式号领域记录、wire `2`、snapshot envelope `2` 与 Task 顶层 protocol `2` / payload_format `1`。本轮根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3` 已由 `go list -m` 解析并可下载，对应完整 Hash `ccc90d4b53c318696328cf0fbed7f876e996b7a8`；它是公开提交伪版本，不是发布 tag。子模块 go.mod 已固定该根依赖；SQLite/独立 PostgreSQL 已解析为 `v0.1.1-0.20261108164227-4babad07420f`，distributed 为 `v0.0.0-20261108164227-4babad07420f`，对应完整 Hash `4babad07420f7114729455eaf7fcff9ee5818002`。这些同为开发提交而非 tag；此前源码测试不等于完整下载包已验证。tag 状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准。历史性能页保留测量时的版本。
+本文说明当前**未发 tag 的开发源码**与公开安装版本的关系，需要 **Go 1.26+**，根模块的 Pulse 依赖见 `go.mod`。现行存储契约包含无格式号领域记录、wire `2`、snapshot envelope `2` 与 Task 顶层 protocol `2` / payload_format `1`。本轮根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3` 已由 `go list -m` 解析并可下载，对应完整 Hash `ccc90d4b53c318696328cf0fbed7f876e996b7a8`；它是公开提交伪版本，不是发布 tag。子模块 go.mod 已固定该根依赖；SQLite/独立 PostgreSQL 已解析为 `v0.1.1-0.20261108164227-4babad07420f`，distributed 为 `v0.0.0-20261108164227-4babad07420f`，对应完整 Hash `4babad07420f7114729455eaf7fcff9ee5818002`。这些同为开发提交而非 tag；此前源码测试不等于完整下载包已验证。tag 状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准。历史性能页保留测量时的版本。
 
 ## 1. 检查前置条件
 
