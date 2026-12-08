@@ -26,8 +26,8 @@ func (s *runState) openChild(ctx context.Context, req pulse.CheckpointChild) ([]
 }
 
 func (s *runState) openChildLocked(ctx context.Context, req pulse.CheckpointChild) ([]pulse.NodeCheckpoint, error) {
-	if s.stopped != nil {
-		return nil, s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return nil, stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return nil, err
@@ -80,8 +80,8 @@ func (s *runState) openChildLocked(ctx context.Context, req pulse.CheckpointChil
 func (s *runState) commit(ctx context.Context, req pulse.CheckpointCommit) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err

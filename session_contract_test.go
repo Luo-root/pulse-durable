@@ -180,7 +180,7 @@ func TestUnifiedUnknownAndAckSeal(t *testing.T) {
 			}
 			err := state.initialize(ctx, seed)
 			if mode == "initialize unknown" {
-				if !errors.Is(err, unknown) || state.stopped != err || state.record.Revision != 0 {
+				if !errors.Is(err, unknown) || state.stoppedError() != err || state.record.Revision != 0 {
 					t.Fatal("initialize unknown published")
 				}
 				authority, loadErr := raw.Load(ctx)
@@ -204,7 +204,7 @@ func TestUnifiedUnknownAndAckSeal(t *testing.T) {
 			tx := newRecordTransaction(1)
 			_ = tx.putAttempt("a", nil, AttemptRecord{Parent: "root", NodeID: "work", Index: 1, Limit: 1, State: AttemptActive})
 			err = state.commitRecordTransaction(ctx, tx)
-			if err == nil || state.stopped != err || !reflect.DeepEqual(before, state.record) {
+			if err == nil || state.stoppedError() != err || !reflect.DeepEqual(before, state.record) {
 				t.Fatal("unknown/ack published")
 			}
 			if again := state.commitRecordTransaction(ctx, tx); again != err || wrapper.calls != 1 {

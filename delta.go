@@ -195,8 +195,8 @@ func (tx *recordTransaction) copy() *recordTransaction {
 }
 
 func (s *runState) applyDelta(ctx context.Context, tx *recordTransaction) (err error) {
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err

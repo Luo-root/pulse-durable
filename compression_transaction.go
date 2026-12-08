@@ -196,8 +196,8 @@ func validateHistoryCompressionCommit(before, after RunRecord, plan HistoryCompr
 func (s *runState) commitHistoryCompression(ctx context.Context, plan HistoryCompressionPlan) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err

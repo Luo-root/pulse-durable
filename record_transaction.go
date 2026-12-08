@@ -173,8 +173,8 @@ func (s *runState) commitRecordTransaction(ctx context.Context, tx *recordTransa
 // prepare 在隔离的旧版提案上保留 commit 现有的流验证及完成规则。
 // 仅在所有覆盖层前置条件通过后运行。
 func (s *runState) commitRecordTransactionPrepared(ctx context.Context, tx *recordTransaction, prepare func(*RunRecord) error) error {
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err

@@ -175,7 +175,7 @@ func TestLegacyStreamRepairSaveOutcomeIsAuthoritative(t *testing.T) {
 			if err := p.s.validateLoaded(); err != nil {
 				t.Fatal(err)
 			}
-			if err := p.s.reconcileFailedStreams(context.Background()); !errors.Is(err, pulse.ErrSkipped) || p.s.stopped == nil || !reflect.DeepEqual(before, p.s.record) {
+			if err := p.s.reconcileFailedStreams(context.Background()); !errors.Is(err, pulse.ErrSkipped) || p.s.stoppedError() == nil || !reflect.DeepEqual(before, p.s.record) {
 				t.Fatalf("uncertain repair did not stop without advancing memory: %v", err)
 			}
 			stored, err := base.Load(context.Background())
@@ -953,6 +953,27 @@ func TestOpenStreamCancellationWhileSessionApplyHoldsRunStateGate(t *testing.T) 
 		p.s.mu.Unlock()
 		if _, err := p.s.openStream(ctx, request); err != stopped {
 			t.Fatalf("Open on stopped state: %v, want %v", err, stopped)
+		}
+
+		// 停止错误已发布，即使门仍被占用，也优先返回首错。
+		p.s.mu.Lock()
+		defer p.s.mu.Unlock()
+		queued, cancelQueued := context.WithCancel(context.Background())
+		defer cancelQueued()
+		go func() {
+			_, err := p.s.openStream(queued, request)
+			returned <- err
+		}()
+		synctest.Wait()
+		cancelQueued()
+		synctest.Wait()
+		select {
+		case err := <-returned:
+			if err != stopped {
+				t.Fatalf("queued Open on stopped state: %v, want %v", err, stopped)
+			}
+		default:
+			t.Fatal("canceled Open still waiting for stopped state")
 		}
 	})
 }

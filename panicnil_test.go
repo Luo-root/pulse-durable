@@ -79,8 +79,8 @@ func TestPanicNilSaveStops(t *testing.T) {
 	session := &panicNilSaveSession{}
 	state := &runState{session: session, record: RunRecord{Revision: 2}}
 	first := state.applyDelta(context.Background(), newRecordTransaction(2))
-	if first == nil || state.stopped != first || state.record.Revision != 2 {
-		t.Fatalf("Save panic was accepted or not latched: err=%v stopped=%v revision=%d", first, state.stopped, state.record.Revision)
+	if first == nil || state.stoppedError() != first || state.record.Revision != 2 {
+		t.Fatalf("Save panic was accepted or not latched: err=%v stopped=%v revision=%d", first, state.stoppedError(), state.record.Revision)
 	}
 	if again := state.applyDelta(context.Background(), newRecordTransaction(2)); again != first || session.calls != 1 {
 		t.Fatalf("Save continued after uncertainty: err=%v calls=%d", again, session.calls)

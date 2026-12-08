@@ -219,7 +219,7 @@ func TestDeltaFailureSealsPrivateRecord(t *testing.T) {
 			}
 			tx := stageTransactionFailure(t, s)
 			err := s.commitRecordTransaction(t.Context(), tx)
-			if err == nil || s.stopped != err || !reflect.DeepEqual(before, s.record) {
+			if err == nil || s.stoppedError() != err || !reflect.DeepEqual(before, s.record) {
 				t.Fatal("failure published")
 			}
 			if again := s.commitRecordTransaction(t.Context(), tx); again != err || o.calls != 1 {
@@ -243,12 +243,12 @@ func TestDeltaContextOverflowAndExactPreconditions(t *testing.T) {
 	tx := stageTransactionFailure(t, s)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := s.commitRecordTransaction(ctx, tx); err == nil || o.calls != 0 || s.stopped != nil {
+	if err := s.commitRecordTransaction(ctx, tx); err == nil || o.calls != 0 || s.stoppedError() != nil {
 		t.Fatal("canceled checkpoint attempted")
 	}
 	s.record.Revision = math.MaxUint64
 	tx = stageTransactionFailure(t, s)
-	if err := s.commitRecordTransaction(t.Context(), tx); !errors.Is(err, ErrConflict) || o.calls != 0 || s.stopped == nil {
+	if err := s.commitRecordTransaction(t.Context(), tx); !errors.Is(err, ErrConflict) || o.calls != 0 || s.stoppedError() == nil {
 		t.Fatal("overflow attempted")
 	}
 	s, _ = transactionState()

@@ -202,7 +202,7 @@ func TestFormat3RuntimeCommitAndNoop(t *testing.T) {
 			}
 			err := s.commitRecordTransaction(t.Context(), tx)
 			if fail {
-				if !errors.Is(err, failure) || s.stopped == nil || !reflect.DeepEqual(s.record, before) {
+				if !errors.Is(err, failure) || s.stoppedError() == nil || !reflect.DeepEqual(s.record, before) {
 					t.Fatalf("failed store call published evidence: %v", err)
 				}
 			} else if err != nil || s.record.Revision != 2 || len(s.record.CommitIndex) != 2 || s.record.CommitIndex[0] != before.CommitIndex[0] || string(s.record.HistorySummaries[0].Payload) != string(before.HistorySummaries[0].Payload) {

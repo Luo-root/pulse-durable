@@ -90,7 +90,7 @@ func (s *runState) executionOutcome(e *pulse.Execution, err error) Outcome {
 	checkpoint := checkpointOrInspectionFailure(err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil || checkpoint {
+	if s.stoppedError() != nil || checkpoint {
 		return OutcomeInfrastructure
 	}
 	if s.scopeFailure(s.record.RootScope) != nil {

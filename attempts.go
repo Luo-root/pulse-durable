@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Luo-root/pulse"
 )
@@ -15,7 +16,7 @@ type runState struct {
 	session Session
 	def     *definition
 	record  RunRecord
-	stopped error
+	stopped atomic.Pointer[error]
 	event   func(Event) error
 	opened  map[string]bool
 	// 同一 Resume 的各层恢复计划共用首次核验的权威描述符，后续 Open 升代际
@@ -81,8 +82,8 @@ func checkCheckpointContext(ctx context.Context) error {
 func (s *runState) initialize(ctx context.Context, proposed RunRecord) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err
@@ -112,18 +113,26 @@ func (s *runState) initialize(ctx context.Context, proposed RunRecord) (err erro
 	return nil
 }
 
-func (s *runState) stop(err error) error {
-	if s.stopped == nil {
-		s.stopped = err
+// 首错一经发布便不再修改，Open 取消排队时也能在锁外读取。
+func (s *runState) stoppedError() error {
+	if err := s.stopped.Load(); err != nil {
+		return *err
 	}
-	return s.stopped
+	return nil
+}
+
+func (s *runState) stop(err error) error {
+	if err != nil && s.stopped.CompareAndSwap(nil, &err) {
+		return err
+	}
+	return s.stoppedError()
 }
 
 func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptRequest) (pulse.CheckpointAttempt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return pulse.CheckpointAttempt{}, s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return pulse.CheckpointAttempt{}, stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return pulse.CheckpointAttempt{}, err
@@ -232,8 +241,8 @@ func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptR
 func (s *runState) failAttempt(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err
