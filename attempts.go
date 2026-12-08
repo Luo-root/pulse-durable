@@ -6,16 +6,17 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Luo-root/pulse"
 )
 
 type runState struct {
-	mu      sync.Mutex
+	mu      runStateGate
 	session Session
 	def     *definition
 	record  RunRecord
-	stopped error
+	stopped atomic.Pointer[error]
 	event   func(Event) error
 	opened  map[string]bool
 	// 同一 Resume 的各层恢复计划共用首次核验的权威描述符，后续 Open 升代际
@@ -29,6 +30,36 @@ type runState struct {
 	summaryIndex *recoverySummaryIndex
 	// 节点根确认失败后不会再改变或随 Retry 压缩删除。按需从记录建立，确认增量后更新。
 	failedScopes map[string]struct{}
+}
+
+// runStateGate 的零值可用。所有运行时操作共用同一把锁，Open 可以取消排队。
+type runStateGate struct {
+	once sync.Once
+	held chan struct{}
+}
+
+func (g *runStateGate) Lock() {
+	g.lock(nil)
+}
+
+func (g *runStateGate) lock(done <-chan struct{}) bool {
+	g.once.Do(func() { g.held = make(chan struct{}, 1) })
+	// 锁空闲时先取得锁，调用方仍可按既有顺序检查 stopped 和 context。
+	select {
+	case g.held <- struct{}{}:
+		return true
+	default:
+	}
+	select {
+	case g.held <- struct{}{}:
+		return true
+	case <-done:
+		return false
+	}
+}
+
+func (g *runStateGate) Unlock() {
+	<-g.held
 }
 
 func (s *runState) hooks() pulse.CheckpointHooks {
@@ -51,8 +82,8 @@ func checkCheckpointContext(ctx context.Context) error {
 func (s *runState) initialize(ctx context.Context, proposed RunRecord) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err
@@ -82,18 +113,26 @@ func (s *runState) initialize(ctx context.Context, proposed RunRecord) (err erro
 	return nil
 }
 
-func (s *runState) stop(err error) error {
-	if s.stopped == nil {
-		s.stopped = err
+// 首错一经发布便不再修改，Open 取消排队时也能在锁外读取。
+func (s *runState) stoppedError() error {
+	if err := s.stopped.Load(); err != nil {
+		return *err
 	}
-	return s.stopped
+	return nil
+}
+
+func (s *runState) stop(err error) error {
+	if err != nil && s.stopped.CompareAndSwap(nil, &err) {
+		return err
+	}
+	return s.stoppedError()
 }
 
 func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptRequest) (pulse.CheckpointAttempt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return pulse.CheckpointAttempt{}, s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return pulse.CheckpointAttempt{}, stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return pulse.CheckpointAttempt{}, err
@@ -202,8 +241,8 @@ func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptR
 func (s *runState) failAttempt(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
 		return err

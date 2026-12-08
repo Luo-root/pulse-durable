@@ -107,8 +107,8 @@ func (s *runState) updateMessageIndex(tx *recordTransaction) {
 }
 
 func (s *runState) indexedMessage(candidate MessageAttemptRecord) (string, MessageAttemptRecord, error) {
-	if s.stopped != nil {
-		return "", MessageAttemptRecord{}, s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return "", MessageAttemptRecord{}, stopped
 	}
 	if !s.messageIndexReady {
 		// 兼容根包测试直接构造的状态；生产 Run/Resume 在启动前已完成初始化。

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -174,7 +175,7 @@ func TestLegacyStreamRepairSaveOutcomeIsAuthoritative(t *testing.T) {
 			if err := p.s.validateLoaded(); err != nil {
 				t.Fatal(err)
 			}
-			if err := p.s.reconcileFailedStreams(context.Background()); !errors.Is(err, pulse.ErrSkipped) || p.s.stopped == nil || !reflect.DeepEqual(before, p.s.record) {
+			if err := p.s.reconcileFailedStreams(context.Background()); !errors.Is(err, pulse.ErrSkipped) || p.s.stoppedError() == nil || !reflect.DeepEqual(before, p.s.record) {
 				t.Fatalf("uncertain repair did not stop without advancing memory: %v", err)
 			}
 			stored, err := base.Load(context.Background())
@@ -888,4 +889,91 @@ func assertTeeAllStopRecord(t *testing.T, record RunRecord) {
 		}
 		seen[message.Sequence] = true
 	}
+}
+
+type openGateSession struct {
+	Session
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *openGateSession) Apply(ctx context.Context, batch ChangeBatch) (CommitAck, error) {
+	close(s.entered)
+	<-s.release
+	return s.Session.Apply(ctx, batch)
+}
+
+func TestOpenStreamCancellationWhileSessionApplyHoldsRunStateGate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newStreamProtocol(t)
+		request := p.openRequest(true)
+		gate := &openGateSession{Session: p.s.session, entered: make(chan struct{}), release: make(chan struct{})}
+		p.s.session = gate
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(gate.release) }) }
+		defer release()
+		appendDone := make(chan error, 1)
+		go func() { appendDone <- p.append(1) }()
+		<-gate.entered
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		returned := make(chan error, 1)
+		go func() {
+			_, err := p.s.openStream(ctx, request)
+			returned <- err
+		}()
+		// 固定 Open 已排队的顺序，随后只取消 Open，保持 Apply 的屏障。
+		synctest.Wait()
+		select {
+		case err := <-returned:
+			t.Fatalf("Open bypassed the live Apply: %v", err)
+		default:
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-returned:
+			if _, ok := err.(*pulse.CheckpointNotStarted); !ok {
+				t.Fatalf("Open returned %T (%v), want direct *CheckpointNotStarted", err, err)
+			}
+		default:
+			t.Fatal("canceled Open still blocked behind Apply")
+		}
+		release()
+		if err := <-appendDone; err != nil {
+			t.Fatalf("unrelated Append failed: %v", err)
+		}
+		if _, err := p.s.openStream(context.Background(), request); err != nil {
+			t.Fatalf("healthy Open after cancellation: %v", err)
+		}
+		stopped := errors.New("already stopped")
+		p.s.mu.Lock()
+		p.s.stop(stopped)
+		p.s.mu.Unlock()
+		if _, err := p.s.openStream(ctx, request); err != stopped {
+			t.Fatalf("Open on stopped state: %v, want %v", err, stopped)
+		}
+
+		// 停止错误已发布，即使门仍被占用，也优先返回首错。
+		p.s.mu.Lock()
+		defer p.s.mu.Unlock()
+		queued, cancelQueued := context.WithCancel(context.Background())
+		defer cancelQueued()
+		go func() {
+			_, err := p.s.openStream(queued, request)
+			returned <- err
+		}()
+		synctest.Wait()
+		cancelQueued()
+		synctest.Wait()
+		select {
+		case err := <-returned:
+			if err != stopped {
+				t.Fatalf("queued Open on stopped state: %v, want %v", err, stopped)
+			}
+		default:
+			t.Fatal("canceled Open still waiting for stopped state")
+		}
+	})
 }

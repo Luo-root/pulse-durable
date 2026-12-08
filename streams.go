@@ -31,14 +31,23 @@ func (s *runState) streamDeclaration(id StreamIDRecord) (pulse.CheckpointKey, er
 }
 
 func (s *runState) streamReady(ctx context.Context) error {
-	if s.stopped != nil {
-		return s.stopped
+	if stopped := s.stoppedError(); stopped != nil {
+		return stopped
 	}
 	return checkCheckpointContext(ctx)
 }
 
 func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpen) (pulse.CheckpointStreamRecord, error) {
-	s.mu.Lock()
+	var done <-chan struct{}
+	if ctx != nil {
+		done = ctx.Done()
+	}
+	if !s.mu.lock(done) {
+		if stopped := s.stoppedError(); stopped != nil {
+			return pulse.CheckpointStreamRecord{}, stopped
+		}
+		return pulse.CheckpointStreamRecord{}, checkCheckpointContext(ctx)
+	}
 	defer s.mu.Unlock()
 	if err := s.streamReady(ctx); err != nil {
 		return pulse.CheckpointStreamRecord{}, err

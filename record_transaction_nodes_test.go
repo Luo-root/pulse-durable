@@ -225,7 +225,7 @@ func TestRecordTransactionScopeNodeSaveFailure(t *testing.T) {
 				}
 				return errors.New("Save failed")
 			}
-			if err := s.commitRecordTransaction(t.Context(), tx); err == nil || s.stopped != err {
+			if err := s.commitRecordTransaction(t.Context(), tx); err == nil || s.stoppedError() != err {
 				t.Fatalf("failure not sealed: %v", err)
 			}
 			if session.calls != 1 || !reflect.DeepEqual(s.record, before) {

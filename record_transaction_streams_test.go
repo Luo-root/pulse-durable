@@ -235,7 +235,7 @@ func TestRecordTransactionStreamSaveFailure(t *testing.T) {
 				}
 				return errors.New("save")
 			}
-			if err := s.commitRecordTransaction(t.Context(), tx); err == nil || s.stopped == nil {
+			if err := s.commitRecordTransaction(t.Context(), tx); err == nil || s.stoppedError() == nil {
 				t.Fatal("save failure not sealed")
 			}
 			if !reflect.DeepEqual(s.record, before) {

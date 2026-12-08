@@ -203,8 +203,8 @@ func TestRecordTransactionSaveFailureDoesNotPublish(t *testing.T) {
 				return failure
 			}
 			err := s.commitRecordTransaction(t.Context(), tx)
-			if err == nil || s.stopped != err || !reflect.DeepEqual(s.record, before) {
-				t.Fatalf("uncertain Save published or was not sealed: err=%v stopped=%v", err, s.stopped)
+			if err == nil || s.stoppedError() != err || !reflect.DeepEqual(s.record, before) {
+				t.Fatalf("uncertain Save published or was not sealed: err=%v stopped=%v", err, s.stoppedError())
 			}
 			if mode == "error" && !errors.Is(err, failure) {
 				t.Fatalf("Save error identity lost: %v", err)
@@ -268,7 +268,7 @@ func TestRecordTransactionGuardsAndNilAttemptMap(t *testing.T) {
 			case "nil context":
 				ctx = nil
 			case "stopped":
-				s.stopped = errors.New("already stopped")
+				s.stop(errors.New("already stopped"))
 			case "revision exhausted":
 				s.record.Revision = math.MaxUint64
 			case "nil attempts":
@@ -297,7 +297,7 @@ func TestRecordTransactionGuardsAndNilAttemptMap(t *testing.T) {
 			}
 			if mode == "canceled" {
 				var notStarted *pulse.CheckpointNotStarted
-				if !errors.As(err, &notStarted) || s.stopped != nil {
+				if !errors.As(err, &notStarted) || s.stoppedError() != nil {
 					t.Fatalf("cancellation lost pre-operation semantics: %v", err)
 				}
 			}

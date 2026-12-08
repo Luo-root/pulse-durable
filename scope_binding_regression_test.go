@@ -118,8 +118,8 @@ func TestScopeBindingRestoresOnlyCurrentFingerprint(t *testing.T) {
 				t.Fatalf("stable binding did not restore the confirmed result: records=%v err=%v", records, err)
 			}
 			// 恢复匹配与拒绝都只读已有事实，不能迁移旧指纹或消耗新的 revision。
-			if session.calls != 0 || state.stopped != nil || !reflect.DeepEqual(state.record, before) {
-				t.Fatalf("opening an existing scope changed its record: calls=%d stopped=%v", session.calls, state.stopped)
+			if session.calls != 0 || state.stoppedError() != nil || !reflect.DeepEqual(state.record, before) {
+				t.Fatalf("opening an existing scope changed its record: calls=%d stopped=%v", session.calls, state.stoppedError())
 			}
 		})
 	}
@@ -135,7 +135,7 @@ func TestScopeBindingPreservesFailedSource(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Scope != req.Attempt || errors.Is(err, ErrConflict) || records != nil {
 		t.Fatalf("failed source lost its scope failure classification: records=%v err=%v", records, err)
 	}
-	if session.calls != 0 || state.stopped != nil || !reflect.DeepEqual(state.record, before) {
+	if session.calls != 0 || state.stoppedError() != nil || !reflect.DeepEqual(state.record, before) {
 		t.Fatal("failed source was changed or confirmed results were republished")
 	}
 }

@@ -230,7 +230,7 @@ func TestMessageIndexUncertainApplyPublishesNothing(t *testing.T) {
 					t.Fatal(err)
 				}
 				err := s.commitRecordTransaction(t.Context(), tx)
-				if err == nil || s.stopped != err || !reflect.DeepEqual(before, s.record) || !maps.Equal(index, s.messageIndex) ||
+				if err == nil || s.stoppedError() != err || !reflect.DeepEqual(before, s.record) || !maps.Equal(index, s.messageIndex) ||
 					s.messageIndexReady != ready || fmt.Sprintf("%p", s.messageIndex) != indexID || reflect.DeepEqual(before, o.record) {
 					t.Fatal("uncertain apply published runtime record/index or did not reach authority")
 				}
@@ -275,7 +275,7 @@ func TestMessageIndexInconsistencyCannotReplenishBudget(t *testing.T) {
 			before := cloneRecord(p.s.record)
 			o := &deltaTestStore{record: cloneRecord(before)}
 			p.s.session = &deltaTestSession{o}
-			if _, err := p.s.openMessage(t.Context(), p.messageRequest(1, 2)); !errors.Is(err, ErrConflict) || p.s.stopped != err || o.calls != 0 || !reflect.DeepEqual(before, p.s.record) {
+			if _, err := p.s.openMessage(t.Context(), p.messageRequest(1, 2)); !errors.Is(err, ErrConflict) || p.s.stoppedError() != err || o.calls != 0 || !reflect.DeepEqual(before, p.s.record) {
 				t.Fatalf("inconsistent index reopened a message: %v", err)
 			}
 		})
@@ -311,7 +311,7 @@ func TestMessageIndexLimitAndExactPreconditions(t *testing.T) {
 		manual.mu.Lock()
 		_, _, err := manual.indexedMessage(latest)
 		manual.mu.Unlock()
-		if !errors.Is(err, ErrConflict) || manual.stopped != err || manual.messageIndexReady {
+		if !errors.Is(err, ErrConflict) || manual.stoppedError() != err || manual.messageIndexReady {
 			t.Fatalf("inconsistent history limit accepted: %v", err)
 		}
 	}

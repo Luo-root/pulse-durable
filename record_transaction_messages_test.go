@@ -319,7 +319,7 @@ func TestMessageTransactionSaveErrorAndPanic(t *testing.T) {
 			}
 			return errors.New("save error")
 		}
-		if err := s.commitRecordTransaction(t.Context(), tx); err == nil || s.stopped == nil || !reflect.DeepEqual(before, s.record) || session.calls != 1 {
+		if err := s.commitRecordTransaction(t.Context(), tx); err == nil || s.stoppedError() == nil || !reflect.DeepEqual(before, s.record) || session.calls != 1 {
 			t.Fatal("failed Save published or was not sealed")
 		}
 		if err := s.commitRecordTransaction(t.Context(), tx); err == nil || session.calls != 1 {
