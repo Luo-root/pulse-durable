@@ -38,7 +38,13 @@ func (s *runState) streamReady(ctx context.Context) error {
 }
 
 func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpen) (pulse.CheckpointStreamRecord, error) {
-	s.mu.Lock()
+	var done <-chan struct{}
+	if ctx != nil {
+		done = ctx.Done()
+	}
+	if !s.mu.lock(done) {
+		return pulse.CheckpointStreamRecord{}, checkCheckpointContext(ctx)
+	}
 	defer s.mu.Unlock()
 	if err := s.streamReady(ctx); err != nil {
 		return pulse.CheckpointStreamRecord{}, err

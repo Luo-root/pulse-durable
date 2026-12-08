@@ -11,7 +11,7 @@ import (
 )
 
 type runState struct {
-	mu      sync.Mutex
+	mu      runStateGate
 	session Session
 	def     *definition
 	record  RunRecord
@@ -29,6 +29,36 @@ type runState struct {
 	summaryIndex *recoverySummaryIndex
 	// 节点根确认失败后不会再改变或随 Retry 压缩删除。按需从记录建立，确认增量后更新。
 	failedScopes map[string]struct{}
+}
+
+// runStateGate 的零值可用。所有运行时操作共用同一把锁，Open 可以取消排队。
+type runStateGate struct {
+	once sync.Once
+	held chan struct{}
+}
+
+func (g *runStateGate) Lock() {
+	g.lock(nil)
+}
+
+func (g *runStateGate) lock(done <-chan struct{}) bool {
+	g.once.Do(func() { g.held = make(chan struct{}, 1) })
+	// 锁空闲时先取得锁，调用方仍可按既有顺序检查 stopped 和 context。
+	select {
+	case g.held <- struct{}{}:
+		return true
+	default:
+	}
+	select {
+	case g.held <- struct{}{}:
+		return true
+	case <-done:
+		return false
+	}
+}
+
+func (g *runStateGate) Unlock() {
+	<-g.held
 }
 
 func (s *runState) hooks() pulse.CheckpointHooks {
