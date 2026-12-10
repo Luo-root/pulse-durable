@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func equalValue(a, b ValueRecord) bool { return reflect.DeepEqual(a, b) }
@@ -44,7 +44,7 @@ func (s *runState) hasIncrementalSource(scope, key string, historical bool) bool
 		}
 		// 已确认消费者可以早于来源完成；来源后来失败不把历史记录变成格式损坏。
 		// 新提交则仍要求来源及全部祖先有效，旧失败作用域永远不能继续推进。
-		if historical || stream.Stream.Terminal != string(pulse.StreamFailed) && stream.Stream.Terminal != string(pulse.StreamCanceled) && s.ancestry(stream.Stream.Attempt, false) == nil {
+		if historical || stream.Stream.Terminal != string(flow.StreamFailed) && stream.Stream.Terminal != string(flow.StreamCanceled) && s.ancestry(stream.Stream.Attempt, false) == nil {
 			return true
 		}
 	}
@@ -87,14 +87,14 @@ func (s *runState) validateStreams() error {
 		if _, err := s.decodeStreamRecord(record, true); err != nil {
 			return err
 		}
-		if record.Stream.Terminal == string(pulse.StreamCompleted) || record.Stream.Terminal == string(pulse.StreamStopped) {
+		if record.Stream.Terminal == string(flow.StreamCompleted) || record.Stream.Terminal == string(flow.StreamStopped) {
 			if err := s.checkStreamReference(r, record.Stream); err != nil {
 				return err
 			}
 		} else if owner.State == AttemptConfirmed {
 			return fmt.Errorf("durable: confirmed source has no successful stream terminal")
 		}
-		if record.Stream.Terminal == string(pulse.StreamFailed) {
+		if record.Stream.Terminal == string(flow.StreamFailed) {
 			if err := checkFailedStreamOwner(r, record.Stream.Attempt); err != nil {
 				return err
 			}
@@ -189,7 +189,7 @@ func (s *runState) validateStreams() error {
 		}
 		scope := r.Scopes[managed.Scope]
 		node := s.def.graphs[location{scope.Graph, scope.Path}].nodes[managed.NodeID]
-		keys := make(map[string]pulse.CheckpointKey)
+		keys := make(map[string]flow.CheckpointKey)
 		for _, key := range node.Provides {
 			keys[key.Name] = key
 		}

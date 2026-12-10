@@ -22,15 +22,15 @@ mkdir distributed-demo
 cd distributed-demo
 go mod init example.com/distributed-demo
 go mod edit -go=1.26.0
-go mod edit -require=github.com/Luo-root/pulse@v0.5.2
-go mod edit -require=github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
+go mod edit -require=github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
+go mod edit -require=github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a
 go mod edit -require=github.com/Luo-root/pulse-durable/distributed@v0.0.0
 go work init . ../pulse-durable ../pulse-durable/distributed
 ```
 
-`v0.0.0` is only a placeholder for the workspace module, not a download address. The Pulse and Durable versions match current [go.mod](go.mod). Root development pin `v0.1.1-0.20261108162459-ccc90d4b53c3` is resolved and downloadable, includes this round's root contract, and is a commit pseudo-version rather than a release tag. The complete distributed development pin is `v0.0.0-20261108164227-4babad07420f`, downloadable and validated by independent consumer interface assembly, snapshot2, and race checks without replace. Source integration includes the demo, current root checkout, and `distributed/`; independent checks against the public root pin use `GOWORK=off`. This round's four-module download/build/vet/race validation passed with `GOWORK=off`, including standalone PostgreSQL real-database tests. These results do not establish a formal submodule release. Preserve an existing `go.work`, add required directories, and point integration commands at it without overwriting configuration.
+`v0.0.0` is a placeholder for the workspace module. The source workspace uses the current Durable root and `distributed/` directories. With `GOWORK=off`, standalone builds use the pinned dependencies in `go.mod`. If you already use a workspace, add the two directories to your existing `go.work`. [go.mod](go.mod)
 
-Independent installation can use the public development pin (not a tag):
+You can use the earlier development commit below in a separate project with its original dependencies. The examples on this page use the source workspace above.
 
 ```sh
 go get github.com/Luo-root/pulse-durable/distributed@v0.0.0-20261108164227-4babad07420f
@@ -81,6 +81,7 @@ import (
     d "github.com/Luo-root/pulse-durable/distributed"
     "github.com/Luo-root/pulse-durable/distributed/postgres"
     "github.com/Luo-root/pulse-durable/distributed/worker"
+    flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type Document struct { Text string `json:"text"` }
@@ -99,8 +100,8 @@ func assembly() (d.Assembly, error) {
             if err != nil { return err }
             return pulse.Set(rc, output, v)
         })); err != nil { return d.Assembly{}, err }
-    keys := pulse.NewRegistry()
-    if err = pulse.RegisterKey(keys, input); err != nil { return d.Assembly{}, err }
+    keys := flow.NewRegistry()
+    if err = flow.RegisterKey(keys, input); err != nil { return d.Assembly{}, err }
     codecs := durable.NewCodecs()
     if err = durable.RegisterJSON[Document](codecs, "example/document", "1"); err != nil { return d.Assembly{}, err }
     return d.Assembly{Graph: g, Keys: keys, Codecs: codecs}, nil

@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // ClaimedSession 是调用方拥有的、已获取的 Session，并带有明确且不可变的 RunID 绑定。
@@ -39,7 +40,7 @@ const (
 
 // RunClaimed 使用已获取的 session 运行新的 RunID。它执行与 Run 相同的校验和检查点操作，但从不调用 Acquire 或 Close。
 // 调用方在返回后继续保有 session，以便协调 Finish/Release。
-func (r *Runtime) RunClaimed(ctx context.Context, session ClaimedSession, g *pulse.Graph, in pulse.Inputs, opts RunOptions) (*pulse.Execution, Outcome, error) {
+func (r *Runtime) RunClaimed(ctx context.Context, session ClaimedSession, g *flow.Graph, in flow.Inputs, opts RunOptions) (*flow.Execution, Outcome, error) {
 	var outcome Outcome
 	e, err := r.executeSession(ctx, g, in, opts, false, session, &outcome)
 	return e, outcome, err
@@ -48,7 +49,7 @@ func (r *Runtime) RunClaimed(ctx context.Context, session ClaimedSession, g *pul
 // ResumeClaimed 通过与 Resume 相同的校验和恢复路径进行恢复，但不获取或关闭 session。
 // 已完成的检查点会被复用；最终业务失败不会获得新的重试预算。
 // 应检查 Outcome，而不是 pending Snapshot 或 errors.Is(err, context.Canceled)，以决定是否 Finish。
-func (r *Runtime) ResumeClaimed(ctx context.Context, session ClaimedSession, g *pulse.Graph, in pulse.Inputs, opts RunOptions) (*pulse.Execution, Outcome, error) {
+func (r *Runtime) ResumeClaimed(ctx context.Context, session ClaimedSession, g *flow.Graph, in flow.Inputs, opts RunOptions) (*flow.Execution, Outcome, error) {
 	var outcome Outcome
 	e, err := r.executeSession(ctx, g, in, opts, true, session, &outcome)
 	return e, outcome, err
@@ -77,14 +78,14 @@ func checkpointOrInspectionFailure(err error) (failed bool) {
 			failed = true
 		}
 	}()
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	failed = errors.As(err, &checkpoint)
 	returned = true
 	return failed
 }
 
 // 仅在 Wait 已等待业务和可靠工作汇合后调用。即使某个兄弟节点的最终失败已保存，检查点失败仍优先。
-func (s *runState) executionOutcome(e *pulse.Execution, err error) Outcome {
+func (s *runState) executionOutcome(e *flow.Execution, err error) Outcome {
 	// 错误检查可能调用任意用户 As/Unwrap 方法。绝不要在状态锁下运行这些方法，
 	// 也绝不要将检查过程中的 panic 解释为已确认的业务结论。
 	checkpoint := checkpointOrInspectionFailure(err)
@@ -99,7 +100,7 @@ func (s *runState) executionOutcome(e *pulse.Execution, err error) Outcome {
 	if err == nil && len(s.record.Scopes[s.record.RootScope].Nodes) == len(s.def.graphs[s.def.root].nodes) {
 		return OutcomeCompleted
 	}
-	if e.Snapshot().Graph.Status == pulse.GraphStatusCanceled {
+	if e.Snapshot().Graph.Status == flow.GraphStatusCanceled {
 		return OutcomeInterrupted
 	}
 	// 没有已确认的终态事实：不要将无法解释的核心失败提升为业务最终失败，

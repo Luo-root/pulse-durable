@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
 	"github.com/Luo-root/pulse-durable/distributed/postgres"
 	"github.com/Luo-root/pulse-durable/distributed/worker"
 	"github.com/Luo-root/pulse-durable/recordio"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 真实协调器集成测试，仅由授权管理员有意破坏任务记录。
@@ -33,12 +33,12 @@ func TestWorkerRejectionBlocks(t *testing.T) {
 				if fail.Load() {
 					return d.Assembly{}, errors.New("assembly unavailable")
 				}
-				g, err := pulse.New("rejection", "validation before execution")
+				g, err := flow.New("rejection", "validation before execution")
 				if err != nil {
 					return d.Assembly{}, err
 				}
-				err = g.Add(pulse.NewNode("body", "", nil, nil, func(*pulse.RunCtx) error { business.Add(1); return nil }))
-				return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, err
+				err = g.Add(flow.NewNode("body", "", nil, nil, func(*flow.RunCtx) error { business.Add(1); return nil }))
+				return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, err
 			}
 			reg := &d.Registry{}
 			route, err := reg.Register("rejection", "v1", factory)
@@ -50,7 +50,7 @@ func TestWorkerRejectionBlocks(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := d.Identity{Namespace: f.ns, RunID: "rejection-" + kind}
-			task, err := d.NewTask(ctx, id, "rejection", "v1", a.Graph, pulse.Inputs{}, a.Codecs)
+			task, err := d.NewTask(ctx, id, "rejection", "v1", a.Graph, flow.Inputs{}, a.Codecs)
 			if err != nil {
 				t.Fatal(err)
 			}

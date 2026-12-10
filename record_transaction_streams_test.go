@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func transactionStreamState() (*runState, *transactionSession) {
@@ -253,7 +253,7 @@ func TestRecordTransactionStreamHelperSharesLegacyRules(t *testing.T) {
 		}
 	}
 	for _, sequence := range []uint64{2, 1, 3} {
-		if err := p.s.commitMessage(t.Context(), pulse.CheckpointMessageCommit{Scope: p.s.record.RootScope, Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: sequence}}}); err != nil {
+		if err := p.s.commitMessage(t.Context(), flow.CheckpointMessageCommit{Scope: p.s.record.RootScope, Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: sequence}}}); err != nil {
 			t.Fatal(err)
 		}
 		stream := p.s.record.Streams[streamKey(streamID(p.input.Stream.ID))]
@@ -268,7 +268,7 @@ func TestRecordTransactionStreamHelperSharesLegacyRules(t *testing.T) {
 	}
 	stale := p.input.Stream.ID
 	stale.Generation++
-	if err := p.s.appendStream(t.Context(), pulse.CheckpointStreamAppend{Site: p.site, Attempt: p.source.Scope, Stream: stale, Message: pulse.CheckpointStreamMessage{Sequence: 4, Value: 4}}); err == nil {
+	if err := p.s.appendStream(t.Context(), flow.CheckpointStreamAppend{Site: p.site, Attempt: p.source.Scope, Stream: stale, Message: flow.CheckpointStreamMessage{Sequence: 4, Value: 4}}); err == nil {
 		t.Fatal("stale generation accepted")
 	}
 }

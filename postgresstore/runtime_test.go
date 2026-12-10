@@ -11,8 +11,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type captureStore struct {
@@ -50,16 +50,16 @@ func (c *captureSession) Apply(ctx context.Context, b durable.ChangeBatch) (dura
 // 真实 Runtime 生成所有身份、头、ACK 及双输出批次。
 func atomicFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatch, int) {
 	t.Helper()
-	g, e := pulse.New("atomic", "")
+	g, e := flow.New("atomic", "")
 	if e != nil {
 		t.Fatal(e)
 	}
-	input := pulse.NewKey[pulse.Stream[int]]("input")
-	left := pulse.NewKey[pulse.Stream[int]]("left")
-	right := pulse.NewKey[pulse.Stream[int]]("right")
+	input := flow.NewKey[flow.Stream[int]]("input")
+	left := flow.NewKey[flow.Stream[int]]("left")
+	right := flow.NewKey[flow.Stream[int]]("right")
 	finished := make(chan struct{})
-	if e = g.Add(pulse.NewNode("source", "", nil, pulse.Provides(input), func(rc *pulse.RunCtx) error {
-		w, e := pulse.OpenStream(rc, input, pulse.WithBuffer(4), pulse.WithStreamSource("atomic-input", true))
+	if e = g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+		w, e := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("atomic-input", true))
 		if e != nil {
 			return e
 		}
@@ -72,17 +72,17 @@ func atomicFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatch, int)
 	})); e != nil {
 		t.Fatal(e)
 	}
-	if e = g.Add(pulse.NewNode("processor", "", pulse.Requires(input), pulse.Deps(pulse.Provides(left), pulse.Provides(right)), func(rc *pulse.RunCtx) error {
+	if e = g.Add(flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(left), flow.Provides(right)), func(rc *flow.RunCtx) error {
 		defer close(finished)
-		l, e := pulse.OpenStream(rc, left, pulse.WithBuffer(4), pulse.WithStreamSource("atomic-left", true))
+		l, e := flow.OpenStream(rc, left, flow.WithBuffer(4), flow.WithStreamSource("atomic-left", true))
 		if e != nil {
 			return e
 		}
-		r, e := pulse.OpenStream(rc, right, pulse.WithBuffer(4), pulse.WithStreamSource("atomic-right", true))
+		r, e := flow.OpenStream(rc, right, flow.WithBuffer(4), flow.WithStreamSource("atomic-right", true))
 		if e != nil {
 			return e
 		}
-		in, e := pulse.Get(rc, input)
+		in, e := flow.Get(rc, input)
 		if e != nil {
 			return e
 		}
@@ -94,8 +94,8 @@ func atomicFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatch, int)
 			if e != nil {
 				return e
 			}
-			if e = pulse.HandleMessage(rc, d, func(rc *pulse.RunCtx, v int) error {
-				if e := pulse.SetMessageState(rc, "remove", v); e != nil {
+			if e = flow.HandleMessage(rc, d, func(rc *flow.RunCtx, v int) error {
+				if e := flow.SetMessageState(rc, "remove", v); e != nil {
 					return e
 				}
 				if e := l.Send(v * 10); e != nil {
@@ -109,11 +109,11 @@ func atomicFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatch, int)
 	})); e != nil {
 		t.Fatal(e)
 	}
-	for i, key := range []pulse.Key[pulse.Stream[int]]{left, right} {
+	for i, key := range []flow.Key[flow.Stream[int]]{left, right} {
 		key := key
-		if e = g.Add(pulse.NewNode(fmt.Sprint("sink-", i), "", pulse.Requires(key), nil, func(rc *pulse.RunCtx) error {
+		if e = g.Add(flow.NewNode(fmt.Sprint("sink-", i), "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 			<-finished
-			in, e := pulse.Get(rc, key)
+			in, e := flow.Get(rc, key)
 			if e != nil {
 				return e
 			}
@@ -138,7 +138,7 @@ func atomicFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatch, int)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = rt.Run(context.Background(), g, pulse.Inputs{}, durable.RunOptions{RunID: "atomic", Version: "1"}); e != nil {
+	if _, e = rt.Run(context.Background(), g, flow.Inputs{}, durable.RunOptions{RunID: "atomic", Version: "1"}); e != nil {
 		t.Fatal(e)
 	}
 	for i, b := range capture.batches {
@@ -374,14 +374,14 @@ func TestPGRuntimeSum(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			g, e := pulse.New("sum", "")
+			g, e := flow.New("sum", "")
 			if e != nil {
 				t.Fatal(e)
 			}
-			key := pulse.NewKey[pulse.Stream[int]]("input")
+			key := flow.NewKey[flow.Stream[int]]("input")
 			calls := 0
-			if e = g.Add(pulse.NewNode("source", "", nil, pulse.Provides(key), func(rc *pulse.RunCtx) error {
-				w, e := pulse.OpenStream(rc, key, pulse.WithBuffer(4), pulse.WithStreamSource("integers", true))
+			if e = g.Add(flow.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
+				w, e := flow.OpenStream(rc, key, flow.WithBuffer(4), flow.WithStreamSource("integers", true))
 				if e != nil {
 					return e
 				}
@@ -394,8 +394,8 @@ func TestPGRuntimeSum(t *testing.T) {
 			})); e != nil {
 				t.Fatal(e)
 			}
-			if e = g.Add(pulse.NewNode("consumer", "", pulse.Requires(key), nil, func(rc *pulse.RunCtx) error {
-				in, e := pulse.Get(rc, key)
+			if e = g.Add(flow.NewNode("consumer", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+				in, e := flow.Get(rc, key)
 				if e != nil {
 					return e
 				}
@@ -407,13 +407,13 @@ func TestPGRuntimeSum(t *testing.T) {
 					if e != nil {
 						return e
 					}
-					if e = pulse.HandleMessage(rc, d, func(rc *pulse.RunCtx, v int) error {
+					if e = flow.HandleMessage(rc, d, func(rc *flow.RunCtx, v int) error {
 						calls++
-						sum, _, e := pulse.GetMessageState[int](rc, "sum")
+						sum, _, e := flow.GetMessageState[int](rc, "sum")
 						if e != nil {
 							return e
 						}
-						return pulse.SetMessageState(rc, "sum", sum+v)
+						return flow.SetMessageState(rc, "sum", sum+v)
 					}); e != nil {
 						return e
 					}
@@ -422,7 +422,7 @@ func TestPGRuntimeSum(t *testing.T) {
 				t.Fatal(e)
 			}
 			opts := durable.RunOptions{RunID: "sum", Version: "1"}
-			if _, e = rt.Run(ctx, g, pulse.Inputs{}, opts); e != nil {
+			if _, e = rt.Run(ctx, g, flow.Inputs{}, opts); e != nil {
 				t.Fatal(e)
 			}
 			a, e := s.Acquire(ctx, "sum")
@@ -471,7 +471,7 @@ func TestPGRuntimeSum(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if _, e = rt.Resume(ctx, g, pulse.Inputs{}, opts); e != nil {
+			if _, e = rt.Resume(ctx, g, flow.Inputs{}, opts); e != nil {
 				t.Fatal(e)
 			}
 			if calls != n {

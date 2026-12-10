@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type deltaCoordinator struct {
@@ -135,7 +135,7 @@ func deltaConfig(c d.Coordinator, r *d.Registry, require bool) Config {
 }
 
 func TestRequiredCoordinatorRejectsTypedNilBeforeClaim(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	if _, err := New(deltaConfig(f, w.cfg.Registry, true)); err != nil {
 		t.Fatalf("required coordinator=%v", err)
 	}
@@ -159,28 +159,28 @@ func TestRequiredCoordinatorRejectsTypedNilBeforeClaim(t *testing.T) {
 	}
 }
 
-func deltaWorkflow(t *testing.T, fn func(*pulse.RunCtx) error) (*Worker, *deltaCoordinator) {
+func deltaWorkflow(t *testing.T, fn func(*flow.RunCtx) error) (*Worker, *deltaCoordinator) {
 	t.Helper()
 	factory := func() (d.Assembly, error) {
-		g, err := pulse.New("delta-worker", "test")
+		g, err := flow.New("delta-worker", "test")
 		if err != nil {
 			return d.Assembly{}, err
 		}
-		key := pulse.NewKey[pulse.Stream[int]]("numbers")
-		if err = pulse.ProduceStream(g, "source", "", key, func(_ *pulse.RunCtx, w *pulse.StreamWriter[int]) error {
+		key := flow.NewKey[flow.Stream[int]]("numbers")
+		if err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 			if w.Position().Sequence == 0 {
 				if err := w.SendAt(1, 1); err != nil {
 					return err
 				}
 			}
 			return nil
-		}, pulse.WithBuffer(1), pulse.WithStreamSource("delta/source", true)); err != nil {
+		}, flow.WithBuffer(1), flow.WithStreamSource("delta/source", true)); err != nil {
 			return d.Assembly{}, err
 		}
-		if err = pulse.ConsumeStream(g, "sink", "", key, func(rc *pulse.RunCtx, _ int) error { return fn(rc) }, pulse.WithMessageHandling(pulse.WithMessageRetry(1, 0))); err != nil {
+		if err = flow.ConsumeStream(g, "sink", "", key, func(rc *flow.RunCtx, _ int) error { return fn(rc) }, flow.WithMessageHandling(flow.WithMessageRetry(1, 0))); err != nil {
 			return d.Assembly{}, err
 		}
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, nil
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, nil
 	}
 	reg := &d.Registry{}
 	route, err := reg.Register("task", "v1", factory)
@@ -191,7 +191,7 @@ func deltaWorkflow(t *testing.T, fn func(*pulse.RunCtx) error) (*Worker, *deltaC
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := d.NewTask(context.Background(), d.Identity{Namespace: "ns", RunID: "delta-run"}, "task", "v1", a.Graph, pulse.Inputs{}, a.Codecs)
+	task, err := d.NewTask(context.Background(), d.Identity{Namespace: "ns", RunID: "delta-run"}, "task", "v1", a.Graph, flow.Inputs{}, a.Codecs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func deltaWorkflow(t *testing.T, fn func(*pulse.RunCtx) error) (*Worker, *deltaC
 
 func TestDeltaRuntimeUsesWireAuthoritySeedAndFinish(t *testing.T) {
 	var calls atomic.Int32
-	w, dc := deltaWorkflow(t, func(*pulse.RunCtx) error { calls.Add(1); return nil })
+	w, dc := deltaWorkflow(t, func(*flow.RunCtx) error { calls.Add(1); return nil })
 	cancel, _ := runWorker(t, w)
 	defer cancel()
 	select {
@@ -234,7 +234,7 @@ func TestDeltaRuntimeUsesWireAuthoritySeedAndFinish(t *testing.T) {
 }
 
 func TestDefaultRequiresIncrementalCheckpoints(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	if _, err := New(deltaConfig(f, w.cfg.Registry, false)); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestDefaultRequiresIncrementalCheckpoints(t *testing.T) {
 }
 
 func TestDeltaSessionDigestFenceAndFailures(t *testing.T) {
-	w, dc := deltaWorkflow(t, func(*pulse.RunCtx) error { return nil })
+	w, dc := deltaWorkflow(t, func(*flow.RunCtx) error { return nil })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := &session{c: dc, token: d.Token{Identity: dc.task.Identity(), Worker: d.Worker{ID: "one", BootID: "boot"}, LeaseID: "lease", Epoch: 1}, timeout: time.Second, ctx: ctx, cancel: cancel}
@@ -280,7 +280,7 @@ func TestDeltaRuntimeFaultsCommitThenSeal(t *testing.T) {
 		{name: "panic", commitPanic: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, dc := deltaWorkflow(t, func(*pulse.RunCtx) error { return nil })
+			w, dc := deltaWorkflow(t, func(*flow.RunCtx) error { return nil })
 			dc.mu.Lock()
 			dc.wrongAck, dc.commitThenErr, dc.commitThenPanic = tc.wrongAck, tc.injectedErr, tc.commitPanic
 			dc.applied = make(chan struct{}, 4)
@@ -331,7 +331,7 @@ func TestDeltaDirectFaultSentinelCommitsThenSeals(t *testing.T) {
 		{name: "commit_panic", commitPanic: true, expected: d.ErrUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, source := deltaWorkflow(t, func(*pulse.RunCtx) error { return nil })
+			w, source := deltaWorkflow(t, func(*flow.RunCtx) error { return nil })
 			cancel, _ := runWorker(t, w)
 			await(t, source.finish)
 			until(t, func() bool { return w.Active() == 0 })
@@ -373,7 +373,7 @@ func TestDeltaDirectFaultSentinelCommitsThenSeals(t *testing.T) {
 }
 
 func TestDeltaCloseWaitsForBlockedApply(t *testing.T) {
-	w, dc := deltaWorkflow(t, func(*pulse.RunCtx) error { return nil })
+	w, dc := deltaWorkflow(t, func(*flow.RunCtx) error { return nil })
 	cancelRun, _ := runWorker(t, w)
 	await(t, dc.finish)
 	cancelRun()

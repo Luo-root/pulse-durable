@@ -21,7 +21,7 @@ Use this section to check APIs, persistent records, and error semantics. Start w
 2. **Restore valid results**: confirmed nodes in valid scopes are not re-entered. Unconfirmed nodes restart from the beginning of their functions. Child results beneath a failed parent attempt cannot serve a new attempt.
 3. **Reload the authority**: a save error may occur after commit. Stop this execution and reload the authoritative record during recovery; the returned error alone cannot prove the write did not commit.
 
-Normal skip means no business value and can finish successfully. Reliable storage or codec failure remains failure, even when its cause chain contains `pulse.ErrSkipped`.
+Normal skip means no business value and can finish successfully. Reliable storage or codec failure remains failure, even when its cause chain contains `pulseerrors.ErrSkipped`.
 
 ## Version and scope
 

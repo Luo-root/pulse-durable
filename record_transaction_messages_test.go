@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestMessageTransactionKeyPreconditionsAndCopies(t *testing.T) {
@@ -122,9 +122,9 @@ func TestMessageTransactionSharedStreamViewAndStateDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: first.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
-		State:  []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 7}, {Name: "remove", Type: reflect.TypeFor[int](), Value: 8}}}
+	base := flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: first.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
+		State:  []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 7}, {Name: "remove", Type: reflect.TypeFor[int](), Value: 8}}}
 	if err := p.s.commitMessage(ctx, base); err != nil {
 		t.Fatal(err)
 	}
@@ -132,12 +132,12 @@ func TestMessageTransactionSharedStreamViewAndStateDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit := pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: second.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 2}},
-		State:  []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 9}},
-		Outputs: []pulse.CheckpointStreamAppend{
-			{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: pulse.CheckpointStreamMessage{Sequence: 1, Value: 10}},
-			{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: pulse.CheckpointStreamMessage{Sequence: 2, Value: 20}},
+	commit := flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: second.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 2}},
+		State:  []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 9}},
+		Outputs: []flow.CheckpointStreamAppend{
+			{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: flow.CheckpointStreamMessage{Sequence: 1, Value: 10}},
+			{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: flow.CheckpointStreamMessage{Sequence: 2, Value: 20}},
 		}}
 	before := cloneRecord(p.s.record)
 	saves := len(store.history)
@@ -154,9 +154,9 @@ func TestMessageTransactionSharedStreamViewAndStateDeletion(t *testing.T) {
 	if len(store.history) != saves+1 || len(managed.State) != 1 || managed.State[0].Name != "sum" || string(managed.State[0].Data) != "9" || len(output.Pending) != 2 || output.LastSequence != 2 {
 		t.Fatal("batch result incorrect")
 	}
-	if err := p.s.commitMessage(ctx, pulse.CheckpointMessageCommit{Scope: commit.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 3}},
-		Stops:  []pulse.CheckpointStreamID{p.input.Stream.ID, p.output.Stream.ID}}); err != nil {
+	if err := p.s.commitMessage(ctx, flow.CheckpointMessageCommit{Scope: commit.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 3}},
+		Stops:  []flow.CheckpointStreamID{p.input.Stream.ID, p.output.Stream.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	input := p.s.record.Streams[streamKey(streamID(p.input.Stream.ID))]
@@ -182,9 +182,9 @@ func TestMessageTransactionRejectsDuplicateValueAndForeignOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit := pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: first.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
-		Values: []pulse.CheckpointOutput{{Key: p.value, State: pulse.SlotStateReady, Value: 42}}}
+	commit := flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: first.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
+		Values: []flow.CheckpointOutput{{Key: p.value, State: flow.SlotStateReady, Value: 42}}}
 	if err := p.s.commitMessage(ctx, commit); err != nil {
 		t.Fatal(err)
 	}
@@ -201,9 +201,9 @@ func TestMessageTransactionRejectsDuplicateValueAndForeignOutput(t *testing.T) {
 		t.Fatal("duplicate Value published")
 	}
 	commit.Values = nil
-	commit.Outputs = []pulse.CheckpointStreamAppend{
-		{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: pulse.CheckpointStreamMessage{Sequence: 1, Value: 10}},
-		{Site: p.site, Attempt: p.source.Scope, Stream: p.input.Stream.ID, Message: pulse.CheckpointStreamMessage{Sequence: 3, Value: 30}},
+	commit.Outputs = []flow.CheckpointStreamAppend{
+		{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: flow.CheckpointStreamMessage{Sequence: 1, Value: 10}},
+		{Site: p.site, Attempt: p.source.Scope, Stream: p.input.Stream.ID, Message: flow.CheckpointStreamMessage{Sequence: 3, Value: 30}},
 	}
 	if err := p.s.commitMessage(ctx, commit); err == nil || session.calls != 0 || !reflect.DeepEqual(before, p.s.record) {
 		t.Fatal("foreign output published")
@@ -240,10 +240,10 @@ func TestMessageTransactionExactNilEmpty(t *testing.T) {
 func TestMessageTransactionRuntimeRepeatedResume(t *testing.T) {
 	store := &evolutionStore{Store: NewMemoryStore()}
 	g := testGraph(t, "message-resume")
-	input, result := pulse.NewKey[pulse.Stream[int]]("input"), pulse.NewKey[int]("result")
+	input, result := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[int]("result")
 	var calls atomic.Int32
-	testAdd(t, g, pulse.NewNode("source", "", nil, pulse.Provides(input), func(rc *pulse.RunCtx) error {
-		w, err := pulse.OpenStream(rc, input, pulse.WithBuffer(4), pulse.WithStreamSource("numbers", true))
+	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+		w, err := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("numbers", true))
 		if err != nil {
 			return err
 		}
@@ -254,8 +254,8 @@ func TestMessageTransactionRuntimeRepeatedResume(t *testing.T) {
 		}
 		return nil
 	}))
-	testAdd(t, g, pulse.NewNode("processor", "", pulse.Requires(input), pulse.Provides(result), func(rc *pulse.RunCtx) error {
-		stream, err := pulse.Get(rc, input)
+	testAdd(t, g, flow.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
 		}
@@ -267,17 +267,17 @@ func TestMessageTransactionRuntimeRepeatedResume(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if err := pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error {
+			if err := flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, value int) error {
 				calls.Add(1)
-				sum, _, err := pulse.GetMessageState[int](rc, "sum")
+				sum, _, err := flow.GetMessageState[int](rc, "sum")
 				if err != nil {
 					return err
 				}
-				if err := pulse.SetMessageState(rc, "sum", sum+value); err != nil {
+				if err := flow.SetMessageState(rc, "sum", sum+value); err != nil {
 					return err
 				}
 				if value == 3 {
-					return pulse.Set(rc, result, sum+value)
+					return flow.Set(rc, result, sum+value)
 				}
 				return nil
 			}); err != nil {
@@ -285,20 +285,20 @@ func TestMessageTransactionRuntimeRepeatedResume(t *testing.T) {
 			}
 		}
 	}))
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	rt := testRuntime(t, store, NewCodecs())
-	if _, err := rt.Run(t.Context(), g, pulse.Inputs{}, testOptions("message-resume")); err != nil {
+	if _, err := rt.Run(t.Context(), g, flow.Inputs{}, testOptions("message-resume")); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		e, err := rt.Resume(t.Context(), g, pulse.Inputs{}, testOptions("message-resume"))
+		e, err := rt.Resume(t.Context(), g, flow.Inputs{}, testOptions("message-resume"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		value, state, err := pulse.ReadOutput(e, result)
-		if err != nil || value != 6 || state != pulse.SlotStateReady || calls.Load() != 3 {
+		value, state, err := flow.ReadOutput(e, result)
+		if err != nil || value != 6 || state != flow.SlotStateReady || calls.Load() != 3 {
 			t.Fatalf("resume %d: value=%d state=%v calls=%d err=%v", i, value, state, calls.Load(), err)
 		}
 		store.assertHistory(t)

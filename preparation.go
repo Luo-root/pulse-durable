@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // CodecBinding 标识每个图键，包括托管流元素编解码器。
@@ -38,7 +38,7 @@ type Preparation struct {
 }
 
 // Inspect 对编解码器取快照并验证图声明，不执行节点。
-func Inspect(g *pulse.Graph, codecs *Codecs) (out Inspection, err error) {
+func Inspect(g *flow.Graph, codecs *Codecs) (out Inspection, err error) {
 	returned := false
 	defer func() {
 		if !returned {
@@ -52,7 +52,7 @@ func Inspect(g *pulse.Graph, codecs *Codecs) (out Inspection, err error) {
 	return
 }
 
-func inspectForPreparation(g *pulse.Graph, codecs *Codecs) (Inspection, error) {
+func inspectForPreparation(g *flow.Graph, codecs *Codecs) (Inspection, error) {
 	if codecs == nil {
 		return Inspection{}, fmt.Errorf("durable: codecs are required")
 	}
@@ -62,7 +62,7 @@ func inspectForPreparation(g *pulse.Graph, codecs *Codecs) (Inspection, error) {
 	}
 	bindings := make(map[CodecBinding]bool)
 	for loc, s := range d.graphs {
-		add := func(k pulse.CheckpointKey) error {
+		add := func(k flow.CheckpointKey) error {
 			c, err := d.codec(k)
 			if err != nil {
 				return err
@@ -71,7 +71,7 @@ func inspectForPreparation(g *pulse.Graph, codecs *Codecs) (Inspection, error) {
 			return nil
 		}
 		for _, n := range s.nodes {
-			for _, keys := range [][]pulse.CheckpointKey{n.Requires, n.Provides} {
+			for _, keys := range [][]flow.CheckpointKey{n.Requires, n.Provides} {
 				for _, k := range keys {
 					if err := add(k); err != nil {
 						return Inspection{}, err
@@ -79,7 +79,7 @@ func inspectForPreparation(g *pulse.Graph, codecs *Codecs) (Inspection, error) {
 				}
 			}
 		}
-		for _, keys := range []map[string]pulse.CheckpointKey{s.inputs, s.outputs} {
+		for _, keys := range []map[string]flow.CheckpointKey{s.inputs, s.outputs} {
 			for _, k := range keys {
 				if err := add(k); err != nil {
 					return Inspection{}, err
@@ -103,7 +103,7 @@ func inspectForPreparation(g *pulse.Graph, codecs *Codecs) (Inspection, error) {
 // 不调用 Start。编解码器实现必须确定且无业务副作用。
 // 拒绝直接外部流输入；图内托管流仍是定义的一部分，
 // 并使用现有 Runtime 流恢复契约。
-func Prepare(ctx context.Context, g *pulse.Graph, in pulse.Inputs, codecs *Codecs) (out Preparation, err error) {
+func Prepare(ctx context.Context, g *flow.Graph, in flow.Inputs, codecs *Codecs) (out Preparation, err error) {
 	returned := false
 	defer func() {
 		if !returned {
@@ -117,7 +117,7 @@ func Prepare(ctx context.Context, g *pulse.Graph, in pulse.Inputs, codecs *Codec
 	return
 }
 
-func prepare(ctx context.Context, g *pulse.Graph, in pulse.Inputs, codecs *Codecs) (Preparation, error) {
+func prepare(ctx context.Context, g *flow.Graph, in flow.Inputs, codecs *Codecs) (Preparation, error) {
 	if err := checkContext(ctx); err != nil {
 		return Preparation{}, err
 	}
@@ -165,15 +165,15 @@ func prepare(ctx context.Context, g *pulse.Graph, in pulse.Inputs, codecs *Codec
 }
 
 // DecodeInputs 在新进程中使用已注册类型化键重建 Inputs。
-// keys 必须包含所有根输入键（pulse.RegisterKey）。Payload 必须是
+// keys 必须包含所有根输入键（flow.RegisterKey）。Payload 必须是
 // Prepare 生成的精确规范字节。调用方须在调用前限制长度；
 // distributed 线格式固定此上限。不启动任何业务代码。
-func DecodeInputs(ctx context.Context, g *pulse.Graph, codecs *Codecs, keys *pulse.Registry, payload []byte) (in pulse.Inputs, err error) {
+func DecodeInputs(ctx context.Context, g *flow.Graph, codecs *Codecs, keys *flow.Registry, payload []byte) (in flow.Inputs, err error) {
 	returned := false
 	defer func() {
 		if !returned {
 			_ = recover()
-			in = pulse.Inputs{}
+			in = flow.Inputs{}
 			err = fmt.Errorf("durable: input decoding panicked")
 		}
 	}()
@@ -182,8 +182,8 @@ func DecodeInputs(ctx context.Context, g *pulse.Graph, codecs *Codecs, keys *pul
 	return
 }
 
-func decodeInputs(ctx context.Context, g *pulse.Graph, codecs *Codecs, keys *pulse.Registry, payload []byte) (pulse.Inputs, error) {
-	var in pulse.Inputs
+func decodeInputs(ctx context.Context, g *flow.Graph, codecs *Codecs, keys *flow.Registry, payload []byte) (flow.Inputs, error) {
+	var in flow.Inputs
 	if err := checkContext(ctx); err != nil {
 		return in, err
 	}
@@ -208,32 +208,32 @@ func decodeInputs(ctx context.Context, g *pulse.Graph, codecs *Codecs, keys *pul
 	previous := ""
 	for i, v := range values {
 		if (i > 0 && v.Name <= previous) || v.Stream != nil {
-			return pulse.Inputs{}, fmt.Errorf("durable: invalid input ordering or stream")
+			return flow.Inputs{}, fmt.Errorf("durable: invalid input ordering or stream")
 		}
 		previous = v.Name
 		k, ok := d.graphs[d.root].inputs[v.Name]
 		if !ok || k.Element != nil {
-			return pulse.Inputs{}, fmt.Errorf("durable: unknown or stream input")
+			return flow.Inputs{}, fmt.Errorf("durable: unknown or stream input")
 		}
 		o, err := d.decodeValue(k, v)
 		if err != nil {
-			return pulse.Inputs{}, err
+			return flow.Inputs{}, err
 		}
-		if o.State == pulse.SlotStateSkipped {
-			err = pulse.SkipSeedByName(&in, keys, k.Name, k.Type.String())
+		if o.State == flow.SlotStateSkipped {
+			err = flow.SkipSeedByName(&in, keys, k.Name, k.Type.String())
 		} else {
-			err = pulse.SeedByName(&in, keys, k.Name, k.Type.String(), o.Value)
+			err = flow.SeedByName(&in, keys, k.Name, k.Type.String(), o.Value)
 		}
 		if err != nil {
-			return pulse.Inputs{}, fmt.Errorf("durable: input key reconstruction failed")
+			return flow.Inputs{}, fmt.Errorf("durable: input key reconstruction failed")
 		}
 	}
 	prepared, err := prepare(ctx, g, in, snapshot)
 	if err != nil {
-		return pulse.Inputs{}, err
+		return flow.Inputs{}, err
 	}
 	if !bytes.Equal(prepared.Payload, payload) {
-		return pulse.Inputs{}, fmt.Errorf("durable: input round-trip mismatch")
+		return flow.Inputs{}, fmt.Errorf("durable: input round-trip mismatch")
 	}
 	return in, nil
 }

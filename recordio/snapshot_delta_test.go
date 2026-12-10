@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/recordio"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type snapshotCountingStore struct {
@@ -63,31 +63,31 @@ func (s *snapshotCountingSession) Apply(_ context.Context, b durable.ChangeBatch
 }
 
 func TestSnapshotDeltaMatchesRuntimeEveryRevision(t *testing.T) {
-	g, err := pulse.New("snapshot-count", "")
+	g, err := flow.New("snapshot-count", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := pulse.NewKey[pulse.Stream[int]]("输入<&>中文")
+	key := flow.NewKey[flow.Stream[int]]("输入<&>中文")
 	const n = 128
-	if err = pulse.ProduceStream(g, "source", "", key, func(_ *pulse.RunCtx, w *pulse.StreamWriter[int]) error {
+	if err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= n; i++ {
 			if err := w.SendAt(i, i); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, pulse.WithBuffer(3), pulse.WithStreamSource("size/source", true)); err != nil {
+	}, flow.WithBuffer(3), flow.WithStreamSource("size/source", true)); err != nil {
 		t.Fatal(err)
 	}
 	total := 0
-	if err = pulse.ConsumeStream(g, "sum", "", key, func(rc *pulse.RunCtx, v int) error {
-		previous, _, err := pulse.GetMessageState[int](rc, "sum")
+	if err = flow.ConsumeStream(g, "sum", "", key, func(rc *flow.RunCtx, v int) error {
+		previous, _, err := flow.GetMessageState[int](rc, "sum")
 		if err != nil {
 			return err
 		}
 		total = previous + v
-		return pulse.SetMessageState(rc, "sum", total)
-	}, pulse.WithMessageHandling(pulse.WithMessageRetry(2, 0))); err != nil {
+		return flow.SetMessageState(rc, "sum", total)
+	}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0))); err != nil {
 		t.Fatal(err)
 	}
 	store := &snapshotCountingStore{t: t}
@@ -95,13 +95,13 @@ func TestSnapshotDeltaMatchesRuntimeEveryRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.Run(t.Context(), g, pulse.Inputs{}, durable.RunOptions{RunID: "snapshot-delta", Version: "1"}); err != nil {
+	if _, err = r.Run(t.Context(), g, flow.Inputs{}, durable.RunOptions{RunID: "snapshot-delta", Version: "1"}); err != nil {
 		t.Fatal(err)
 	}
 	if total != n*(n+1)/2 || store.checks < 3*n || len(store.record.Messages) != n {
 		t.Fatalf("sum=%d revisions=%d messages=%d", total, store.checks, len(store.record.Messages))
 	}
-	if _, err = r.Resume(t.Context(), g, pulse.Inputs{}, durable.RunOptions{RunID: "snapshot-delta", Version: "1"}); err != nil {
+	if _, err = r.Resume(t.Context(), g, flow.Inputs{}, durable.RunOptions{RunID: "snapshot-delta", Version: "1"}); err != nil {
 		t.Fatal(err)
 	}
 }

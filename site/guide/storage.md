@@ -14,7 +14,7 @@
 
 `filestore` 依赖文件系统的独占锁与同目录原子替换，不提供分布式租约、fencing 或跨机器派发，也不承诺断电时的持久性。不能仅凭把目录放到网络共享上，就将其当作分布式运行管理。
 
-本页描述当前未发布 checkout 的强制 Initialize/Apply API，需要 Go **1.26+**、Pulse **v0.5.2**。没有兼容 Save、RequireDelta 或全量回退；业务使用 `durable.New` 与 Runtime Run/Resume，无需 opt-in。子模块 go.mod 已固定公开根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3`，它可下载并包含本轮根包契约，是提交伪版本而非发布 tag；SQLite/独立 PostgreSQL 开发 pin 为 `v0.1.1-0.20261108164227-4babad07420f`，distributed 为 `v0.0.0-20261108164227-4babad07420f`，均已可下载并通过独立消费者验证。按[贡献指南](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)验证当前 checkout，不能将源码组合或根依赖下载结果等同于完整新版子模块发布；tag 状态见 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)。`sqlitestore` 与 `postgresstore` 是独立模块，完整程序和运维规则见 [SQLite 教程](sqlite.md)与 [PostgreSQL 教程](postgresql.md)。本轮四模块 `GOWORK=off` 下载/build/vet/race（含独立 PostgreSQL 实库）、根包/FileStore/integration race、SQLite 实库、中英文 SQLite/PG 教程三进程，以及 distributed PostgreSQL 新库全套 race 与空库 DDL 均已通过；这些结果不代替尚未运行的完整 CI。
+使用 `durable.New` 和 Runtime 的 Run/Resume 接入。当前源码的配对依赖和工作区验证见[安装](installation.md)，完整用法见 [SQLite 教程](sqlite.md)和 [PostgreSQL 教程](postgresql.md)。
 
 `postgresstore` 使用 pgx/v5，初始化并严格检查专用 `pulse_durable` schema。同一 Store 已持有或 pending 的 RunID 立即返回 `ErrBusy`；跨 Store 须取得连接并完成 `pg_try_advisory_lock` 网络检测，检测到占用后返回 `ErrBusy`，不等待锁释放。池容量与网络检测的总等待默认最多 30 秒，caller 更短 deadline 优先；池满而无法判断远端占用时返回 `context.DeadlineExceeded`，不伪报 `ErrBusy`。Store.Close 取消 pending Acquire 并等待资源清理；解锁失败或结果不确定时销毁连接，清理最长 5 秒。DSN 由宿主管理，不能记录密码；真实数据库测试使用 `PULSE_POSTGRES_TEST_DSN`，会执行 `DROP SCHEMA IF EXISTS pulse_durable CASCADE`，**只能指向隔离测试数据库，不能使用业务库**。未设置 DSN 时数据库测试跳过，不代表通过。源码验证、使用片段与边界见 [`postgresstore/README.md`](https://github.com/Luo-root/pulse-durable/blob/main/postgresstore/README.md)。
 

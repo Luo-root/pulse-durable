@@ -1,12 +1,12 @@
 # SQLite 使用教程
 
-本文描述当前开发分支的破坏性 `Initialize`/`Apply` API，需要 **Go 1.26+**、**Pulse v0.5.2**，不代表已发布版本。旧版 `Session.Save` 和 `RunOptions.RequireDelta` 不再提供；所有官方后端统一实现新协议，没有可选增量模式或整记录写入回退。示例使用 `durable.New` 和 Runtime Run/Resume，无需额外开关。
+本文描述当前开发分支的破坏性 `Initialize`/`Apply` API，需要 **Go 1.26+**，不代表已发布版本。旧版 `Session.Save` 和 `RunOptions.RequireDelta` 不再提供；所有官方后端统一实现新协议，没有可选增量模式或整记录写入回退。示例使用 `durable.New` 和 Runtime Run/Resume，无需额外开关。
 
-sqlitestore/go.mod 已固定可下载根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3`，包含本轮根包契约，是开发提交而非 tag。当前根与 SQLite 源码实库、中英文教程三进程验证均已通过；完整 sqlitestore 开发 pin 为 `v0.1.1-0.20261108164227-4babad07420f`，已可下载并通过无 replace 的独立消费者构建与 race 检查；它不是正式 tag。按[贡献指南](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)验证本地 checkout，tag 状态见 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)。
+本模块的 `go.mod` 固定独立构建使用的 Pulse 和 Durable 依赖。验证当前源码时，按[安装](installation.md)使用包含根模块和后端的工作区。
 
 ## 1. 安装独立模块
 
-在新的本机目录执行：
+在新目录初始化模块。以下命令使用先前验证的开发版本。试用当前源码时，使用安装页的工作区。
 
 ```sh
 mkdir durable-sqlite

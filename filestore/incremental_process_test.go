@@ -6,8 +6,8 @@ import (
 	"os/exec"
 	"testing"
 
-	pulse "github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type exitStore struct {
@@ -52,32 +52,32 @@ func (s *exitSession) Apply(ctx context.Context, b durable.ChangeBatch) (durable
 	}
 	return ack, err
 }
-func processGraph(t *testing.T, total *int) *pulse.Graph {
+func processGraph(t *testing.T, total *int) *flow.Graph {
 	t.Helper()
-	g, err := pulse.New("exit-stream", "")
+	g, err := flow.New("exit-stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := pulse.NewKey[pulse.Stream[int]]("values")
-	err = pulse.ProduceStream(g, "source", "", k, func(_ *pulse.RunCtx, w *pulse.StreamWriter[int]) error {
+	k := flow.NewKey[flow.Stream[int]]("values")
+	err = flow.ProduceStream(g, "source", "", k, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= 10; i++ {
 			if err := w.SendAt(i, i); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, pulse.WithBuffer(1), pulse.WithStreamSource("exit/values", true))
+	}, flow.WithBuffer(1), flow.WithStreamSource("exit/values", true))
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = pulse.ConsumeStream(g, "sum", "", k, func(rc *pulse.RunCtx, v int) error {
-		old, _, err := pulse.GetMessageState[int](rc, "sum")
+	err = flow.ConsumeStream(g, "sum", "", k, func(rc *flow.RunCtx, v int) error {
+		old, _, err := flow.GetMessageState[int](rc, "sum")
 		if err != nil {
 			return err
 		}
 		*total = old + v
-		return pulse.SetMessageState(rc, "sum", *total)
-	}, pulse.WithMessageHandling(pulse.WithMessageRetry(2, 0)))
+		return flow.SetMessageState(rc, "sum", *total)
+	}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestIncrementalProcessPublication(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = rt.Run(t.Context(), processGraph(t, &total), pulse.Inputs{}, durable.RunOptions{RunID: "exit", Version: "1"})
+		_, err = rt.Run(t.Context(), processGraph(t, &total), flow.Inputs{}, durable.RunOptions{RunID: "exit", Version: "1"})
 		t.Fatalf("child did not exit at publication boundary: %v", err)
 	}
 	for _, stage := range []string{"before-batch", "before-head", "after-head"} {
@@ -134,7 +134,7 @@ func TestIncrementalProcessPublication(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = rt.Resume(t.Context(), processGraph(t, &total), pulse.Inputs{}, durable.RunOptions{RunID: "exit", Version: "1"}); err != nil {
+			if _, err = rt.Resume(t.Context(), processGraph(t, &total), flow.Inputs{}, durable.RunOptions{RunID: "exit", Version: "1"}); err != nil {
 				t.Fatal(err)
 			}
 			if total != 55 {

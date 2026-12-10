@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
 	"github.com/Luo-root/pulse-durable/distributed/internal/faultproxy"
 	"github.com/Luo-root/pulse-durable/distributed/worker"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 仅包装观察操作：所有所有权、检查点和终态操作
@@ -51,18 +51,18 @@ func TestWorkerRenewBlackholeRecovery(t *testing.T) {
 	t.Cleanup(unblock)
 	var executions atomic.Int32
 	factory := func() (d.Assembly, error) {
-		g, err := pulse.New("network-worker", "renewal fencing recovery")
+		g, err := flow.New("network-worker", "renewal fencing recovery")
 		if err != nil {
 			return d.Assembly{}, err
 		}
-		err = g.Add(pulse.NewNode("business", "business", nil, nil, func(*pulse.RunCtx) error {
+		err = g.Add(flow.NewNode("business", "business", nil, nil, func(*flow.RunCtx) error {
 			if executions.Add(1) == 1 {
 				close(entered)
 				<-exit
 			}
 			return nil
 		}))
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, err
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, err
 	}
 	registry := &d.Registry{}
 	if _, err := registry.Register("network-worker", "v1", factory); err != nil {
@@ -72,7 +72,7 @@ func TestWorkerRenewBlackholeRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal("assembly failed")
 	}
-	task, err := d.NewTask(f.ctx, d.Identity{Namespace: f.ns, RunID: opaqueID(t)}, "network-worker", "v1", a.Graph, pulse.Inputs{}, a.Codecs)
+	task, err := d.NewTask(f.ctx, d.Identity{Namespace: f.ns, RunID: opaqueID(t)}, "network-worker", "v1", a.Graph, flow.Inputs{}, a.Codecs)
 	if err != nil {
 		t.Fatal("worker task preparation failed")
 	}

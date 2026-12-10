@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 仅供测试的权威状态。ApplyTo 负责前置条件检查及状态应用；此
@@ -85,32 +85,32 @@ func (s *deltaTestSession) Apply(ctx context.Context, b ChangeBatch) (CommitAck,
 	return ack, nil
 }
 
-func deltaManagedGraph(t testing.TB, n int, total *int) *pulse.Graph {
+func deltaManagedGraph(t testing.TB, n int, total *int) *flow.Graph {
 	t.Helper()
-	g, err := pulse.New("delta-managed", "")
+	g, err := flow.New("delta-managed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := pulse.NewKey[pulse.Stream[int]]("numbers")
-	err = pulse.ProduceStream(g, "source", "", key, func(_ *pulse.RunCtx, w *pulse.StreamWriter[int]) error {
+	key := flow.NewKey[flow.Stream[int]]("numbers")
+	err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= n; i++ {
 			if err := w.SendAt(i, i); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, pulse.WithBuffer(1), pulse.WithStreamSource("delta/integers", true))
+	}, flow.WithBuffer(1), flow.WithStreamSource("delta/integers", true))
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = pulse.ConsumeStream(g, "sum", "", key, func(rc *pulse.RunCtx, v int) error {
-		old, _, err := pulse.GetMessageState[int](rc, "sum")
+	err = flow.ConsumeStream(g, "sum", "", key, func(rc *flow.RunCtx, v int) error {
+		old, _, err := flow.GetMessageState[int](rc, "sum")
 		if err != nil {
 			return err
 		}
 		*total = old + v
-		return pulse.SetMessageState(rc, "sum", *total)
-	}, pulse.WithMessageHandling(pulse.WithMessageRetry(2, 0)))
+		return flow.SetMessageState(rc, "sum", *total)
+	}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestDeltaRuntimeManaged500RevisionsAndResume(t *testing.T) {
 	total := 0
 	g := deltaManagedGraph(t, 500, &total)
 	opts := testOptions("delta-500")
-	if _, err := r.Run(t.Context(), g, pulse.Inputs{}, opts); err != nil {
+	if _, err := r.Run(t.Context(), g, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	if total != 125250 || len(o.seeds) != 1 || len(o.batches) < 1500 {
@@ -144,7 +144,7 @@ func TestDeltaRuntimeManaged500RevisionsAndResume(t *testing.T) {
 	if !reflect.DeepEqual(replay, o.record) {
 		t.Fatal("retained batch changed")
 	}
-	if _, err := r.Resume(t.Context(), g, pulse.Inputs{}, opts); err != nil {
+	if _, err := r.Resume(t.Context(), g, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	if total != 125250 {
@@ -172,12 +172,12 @@ func TestDeltaRuntimeUncertainApplyRequiresAuthoritativeResume(t *testing.T) {
 			total := 0
 			g := deltaManagedGraph(t, 10, &total)
 			opts := testOptions("uncertain")
-			if _, err := r.Run(t.Context(), g, pulse.Inputs{}, opts); err == nil {
+			if _, err := r.Run(t.Context(), g, flow.Inputs{}, opts); err == nil {
 				t.Fatal("uncertain Apply succeeded")
 			}
 			calls := o.calls
 			o.after = nil
-			if _, err := r.Resume(t.Context(), g, pulse.Inputs{}, opts); err != nil {
+			if _, err := r.Resume(t.Context(), g, flow.Inputs{}, opts); err != nil {
 				t.Fatal(err)
 			}
 			if total != 55 || o.calls <= calls {
@@ -191,7 +191,7 @@ func TestMemorySupportsRequiredDelta(t *testing.T) {
 	g := deltaManagedGraph(t, 1, &total)
 	r, _ := New(NewMemoryStore(), NewCodecs())
 	opts := testOptions("unsupported")
-	if e, err := r.Run(t.Context(), g, pulse.Inputs{}, opts); e == nil || err != nil || total != 1 {
+	if e, err := r.Run(t.Context(), g, flow.Inputs{}, opts); e == nil || err != nil || total != 1 {
 		t.Fatalf("%v %v total=%d", e, err, total)
 	}
 }
@@ -274,7 +274,7 @@ func BenchmarkDeltaRuntimeManaged(b *testing.B) {
 			for range b.N {
 				o := &deltaTestStore{benchmark: true}
 				r, _ := New(o, NewCodecs())
-				_, err := r.Run(context.Background(), g, pulse.Inputs{}, RunOptions{RunID: "bench", Version: "1"})
+				_, err := r.Run(context.Background(), g, flow.Inputs{}, RunOptions{RunID: "bench", Version: "1"})
 				if err != nil {
 					b.Fatal(err)
 				}

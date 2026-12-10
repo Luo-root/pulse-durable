@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type activeAliasSignals struct {
@@ -41,24 +41,24 @@ func (s *activeAliasSignals) storeError() error {
 
 func newActiveAliasSignals() *activeAliasSignals {
 	s := &activeAliasSignals{appended: make(chan struct{}), received: make(chan struct{}), saved: make(chan struct{})}
-	s.terminal.Store(pulse.StreamTerminal(""))
+	s.terminal.Store(flow.StreamTerminal(""))
 	return s
 }
 
-func activeAliasGraph(t *testing.T, s *activeAliasSignals, resumable bool) *pulse.Graph {
+func activeAliasGraph(t *testing.T, s *activeAliasSignals, resumable bool) *flow.Graph {
 	t.Helper()
-	root, err := pulse.New("active-alias", "")
+	root, err := flow.New("active-alias", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := pulse.New("empty-pass", "")
+	child, err := flow.New("empty-pass", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	original, inlet, alias := pulse.NewKey[pulse.Stream[int]]("original"), pulse.NewKey[pulse.Stream[int]]("inlet"), pulse.NewKey[pulse.Stream[int]]("alias")
-	if err := root.Add(pulse.NewNode("source", "", nil, pulse.Provides(original), func(rc *pulse.RunCtx) error {
+	original, inlet, alias := flow.NewKey[flow.Stream[int]]("original"), flow.NewKey[flow.Stream[int]]("inlet"), flow.NewKey[flow.Stream[int]]("alias")
+	if err := root.Add(flow.NewNode("source", "", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
 		s.sourceCalls.Add(1)
-		writer, err := pulse.OpenStream(rc, original, pulse.WithBuffer(1), pulse.WithStreamSource("one-value", resumable))
+		writer, err := flow.OpenStream(rc, original, flow.WithBuffer(1), flow.WithStreamSource("one-value", resumable))
 		if err != nil {
 			return err
 		}
@@ -77,13 +77,13 @@ func activeAliasGraph(t *testing.T, s *activeAliasSignals, resumable bool) *puls
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareInput(pulse.NewPort(inlet)); err != nil {
+	if err := child.DeclareInput(flow.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(pulse.NewPort(inlet)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	aspect := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	aspect := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		s.mountCalls.Add(1)
 		select {
 		case <-s.appended:
@@ -98,18 +98,18 @@ func activeAliasGraph(t *testing.T, s *activeAliasSignals, resumable bool) *puls
 		case <-rc.Context().Done():
 			return rc.Context().Err()
 		}
-		stream, err := pulse.Get(rc, alias)
+		stream, err := flow.Get(rc, alias)
 		if err != nil {
 			return err
 		}
 		s.terminal.Store(stream.Snapshot().Terminal)
 		return nil
 	}
-	if err := pulse.Sub(root, "mount", "", []pulse.SubBind{pulse.In(original, inlet), pulse.Out(inlet, alias)}, child, aspect); err != nil {
+	if err := flow.Sub(root, "mount", "", []flow.SubBind{flow.In(original, inlet), flow.Out(inlet, alias)}, child, aspect); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.Add(pulse.NewNode("sink", "", pulse.Requires(alias), nil, func(rc *pulse.RunCtx) error {
-		stream, err := pulse.Get(rc, alias)
+	if err := root.Add(flow.NewNode("sink", "", flow.Requires(alias), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, alias)
 		if err != nil {
 			return err
 		}
@@ -197,13 +197,13 @@ func TestActiveAliasCanCommitBeforeSourceFinishes(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
 				defer cancel()
 				opts := durable.RunOptions{RunID: "active-alias", Version: "1"}
-				if _, err := runtime.Run(ctx, activeAliasGraph(t, signals, resumable), pulse.Inputs{}, opts); err != nil {
+				if _, err := runtime.Run(ctx, activeAliasGraph(t, signals, resumable), flow.Inputs{}, opts); err != nil {
 					t.Fatalf("legal alias while source is active: %v; context: %v; store: %v", err, ctx.Err(), signals.storeError())
 				}
-				if signals.terminal.Load() != pulse.StreamTerminal("") || signals.sourceCalls.Load() != 1 || signals.mountCalls.Load() != 1 || signals.reads.Load() != 1 {
+				if signals.terminal.Load() != flow.StreamTerminal("") || signals.sourceCalls.Load() != 1 || signals.mountCalls.Load() != 1 || signals.reads.Load() != 1 {
 					t.Fatalf("source was not active at the alias commit: terminal=%v source=%d mount=%d reads=%d", signals.terminal.Load(), signals.sourceCalls.Load(), signals.mountCalls.Load(), signals.reads.Load())
 				}
-				if _, err := runtime.Resume(ctx, activeAliasGraph(t, signals, resumable), pulse.Inputs{}, opts); err != nil {
+				if _, err := runtime.Resume(ctx, activeAliasGraph(t, signals, resumable), flow.Inputs{}, opts); err != nil {
 					t.Fatalf("Resume: %v; context: %v; store: %v", err, ctx.Err(), signals.storeError())
 				}
 				if signals.sourceCalls.Load() != 1 || signals.mountCalls.Load() != 1 || signals.reads.Load() != 1 {
@@ -223,7 +223,7 @@ func TestActiveAliasCanCommitBeforeSourceFinishes(t *testing.T) {
 					t.Fatal("historical active alias was rewritten")
 				}
 				for _, stream := range record.Streams {
-					if stream.Stream.Terminal != string(pulse.StreamCompleted) || stream.AckedThrough != 1 || len(stream.Pending) != 0 {
+					if stream.Stream.Terminal != string(flow.StreamCompleted) || stream.AckedThrough != 1 || len(stream.Pending) != 0 {
 						t.Fatalf("source terminal or ledger lost: %+v", stream)
 					}
 				}
@@ -249,7 +249,7 @@ func newFailedAliasSignals(failSource bool) *failedAliasSignals {
 	return s
 }
 
-func waitFailedAlias(rc *pulse.RunCtx, signal <-chan struct{}) error {
+func waitFailedAlias(rc *flow.RunCtx, signal <-chan struct{}) error {
 	select {
 	case <-signal:
 		return nil
@@ -258,29 +258,29 @@ func waitFailedAlias(rc *pulse.RunCtx, signal <-chan struct{}) error {
 	}
 }
 
-func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *pulse.Graph {
+func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *flow.Graph {
 	t.Helper()
-	graph := func(id string) *pulse.Graph {
-		g, err := pulse.New(id, "")
+	graph := func(id string) *flow.Graph {
+		g, err := flow.New(id, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return g
 	}
 	root, child, pass := graph("retry-alias-root"), graph("retry-alias-child"), graph("retry-alias-pass")
-	input, inlet, alias := pulse.NewKey[pulse.Stream[int]]("input"), pulse.NewKey[pulse.Stream[int]]("inlet"), pulse.NewKey[pulse.Stream[int]]("alias")
-	result, output := pulse.NewKey[int]("result"), pulse.NewKey[int]("output")
-	add := func(g *pulse.Graph, n *pulse.Node) {
+	input, inlet, alias := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("inlet"), flow.NewKey[flow.Stream[int]]("alias")
+	result, output := flow.NewKey[int]("result"), flow.NewKey[int]("output")
+	add := func(g *flow.Graph, n *flow.Node) {
 		if err := g.Add(n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(child, pulse.NewNode("source", "", nil, pulse.Provides(input), func(rc *pulse.RunCtx) error {
+	add(child, flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		attempt := int(s.sourceCalls.Add(1))
 		if attempt > 2 {
 			return fmt.Errorf("source reran attempt %d", attempt)
 		}
-		writer, err := pulse.OpenStream(rc, input, pulse.WithBuffer(1), pulse.WithStreamSource("finite-source", resumable))
+		writer, err := flow.OpenStream(rc, input, flow.WithBuffer(1), flow.WithStreamSource("finite-source", resumable))
 		if err != nil {
 			return err
 		}
@@ -299,13 +299,13 @@ func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *puls
 		}
 		return nil
 	}))
-	if err := pass.DeclareInput(pulse.NewPort(inlet)); err != nil {
+	if err := pass.DeclareInput(flow.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pass.DeclareOutput(pulse.NewPort(inlet)); err != nil {
+	if err := pass.DeclareOutput(flow.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	observe := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	observe := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		s.mountCalls.Add(1)
 		if err := next(rc); err != nil {
 			return err
@@ -317,7 +317,7 @@ func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *puls
 		if err := waitFailedAlias(rc, s.read[attempt-1]); err != nil {
 			return err
 		}
-		stream, err := pulse.Get(rc, alias)
+		stream, err := flow.Get(rc, alias)
 		if err != nil {
 			return err
 		}
@@ -326,12 +326,12 @@ func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *puls
 		}
 		return nil
 	}
-	if err := pulse.Sub(child, "pass", "", []pulse.SubBind{pulse.In(input, inlet), pulse.Out(inlet, alias)}, pass, observe); err != nil {
+	if err := flow.Sub(child, "pass", "", []flow.SubBind{flow.In(input, inlet), flow.Out(inlet, alias)}, pass, observe); err != nil {
 		t.Fatal(err)
 	}
-	add(child, pulse.NewNode("sink", "", pulse.Requires(alias), pulse.Provides(result), func(rc *pulse.RunCtx) error {
+	add(child, flow.NewNode("sink", "", flow.Requires(alias), flow.Provides(result), func(rc *flow.RunCtx) error {
 		s.sinkCalls.Add(1)
-		stream, err := pulse.Get(rc, alias)
+		stream, err := flow.Get(rc, alias)
 		if err != nil {
 			return err
 		}
@@ -357,15 +357,15 @@ func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *puls
 		if _, err := stream.Receive(rc); err != io.EOF {
 			return fmt.Errorf("tail=%v", err)
 		}
-		return pulse.Set(rc, result, 7)
+		return flow.Set(rc, result, 7)
 	}))
-	if err := child.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Sub(root, "outer", "", []pulse.SubBind{pulse.Out(result, output)}, child, pulse.Retry(2, 0)); err != nil {
+	if err := flow.Sub(root, "outer", "", []flow.SubBind{flow.Out(result, output)}, child, flow.Retry(2, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := root.DeclareOutput(flow.NewPort(output)); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -428,10 +428,10 @@ func TestFailedAliasPartialHistoryCanAdvanceParentRetry(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			opts := durable.RunOptions{RunID: "failed-alias-partial", Version: "1"}
-			if _, err := runtime.Run(ctx, failedAliasGraph(t, signals, true), pulse.Inputs{}, opts); err == nil {
+			if _, err := runtime.Run(ctx, failedAliasGraph(t, signals, true), flow.Inputs{}, opts); err == nil {
 				t.Fatal("failed-terminal fault did not fire")
 			}
-			if _, err := runtime.Resume(ctx, failedAliasGraph(t, signals, true), pulse.Inputs{}, opts); err != nil {
+			if _, err := runtime.Resume(ctx, failedAliasGraph(t, signals, true), flow.Inputs{}, opts); err != nil {
 				t.Fatalf("confirmed active alias must not mask the source's confirmed business failure: %v", err)
 			}
 		})
@@ -503,13 +503,13 @@ func TestFailedAliasHistoryDoesNotBlockSuccessfulRetryResume(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			opts := durable.RunOptions{RunID: "failed-alias-history", Version: "1"}
-			execution, err := runtime.Run(ctx, failedAliasGraph(t, signals, scenario.resumable), pulse.Inputs{}, opts)
+			execution, err := runtime.Run(ctx, failedAliasGraph(t, signals, scenario.resumable), flow.Inputs{}, opts)
 			if err != nil {
 				t.Fatalf("two-attempt Run: %v", err)
 			}
-			assertOutput := func(e *pulse.Execution) {
-				value, state, err := pulse.ReadOutput(e, pulse.NewKey[int]("output"))
-				if err != nil || state != pulse.SlotStateReady || value != 7 {
+			assertOutput := func(e *flow.Execution) {
+				value, state, err := flow.ReadOutput(e, flow.NewKey[int]("output"))
+				if err != nil || state != flow.SlotStateReady || value != 7 {
 					t.Fatalf("output=%d %s %v", value, state, err)
 				}
 			}
@@ -527,7 +527,7 @@ func TestFailedAliasHistoryDoesNotBlockSuccessfulRetryResume(t *testing.T) {
 			}
 			old, completed := 0, 0
 			for _, stream := range record.Streams {
-				if stream.Stream.Terminal == string(pulse.StreamCompleted) {
+				if stream.Stream.Terminal == string(flow.StreamCompleted) {
 					completed++
 					continue
 				}
@@ -537,7 +537,7 @@ func TestFailedAliasHistoryDoesNotBlockSuccessfulRetryResume(t *testing.T) {
 				}
 				want := ""
 				if scenario.failSource {
-					want = string(pulse.StreamFailed)
+					want = string(flow.StreamFailed)
 				}
 				if stream.Stream.Terminal != want {
 					t.Fatalf("old source terminal=%q want %q", stream.Stream.Terminal, want)
@@ -550,7 +550,7 @@ func TestFailedAliasHistoryDoesNotBlockSuccessfulRetryResume(t *testing.T) {
 			if old != 1 || completed != 1 {
 				t.Fatalf("old=%d completed=%d", old, completed)
 			}
-			execution, err = runtime.Resume(ctx, failedAliasGraph(t, signals, scenario.resumable), pulse.Inputs{}, opts)
+			execution, err = runtime.Resume(ctx, failedAliasGraph(t, signals, scenario.resumable), flow.Inputs{}, opts)
 			if err != nil {
 				t.Fatalf("failed historical scope was treated as an active recovery plan: %v", err)
 			}

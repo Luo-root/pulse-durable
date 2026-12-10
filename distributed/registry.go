@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"sync"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // Assembly 是本地代码，绝不序列化。Keys 注册带类型的根输入键。
@@ -16,9 +16,9 @@ import (
 // Factory 和编解码器可能在验证期间运行，但此处不会调用任何节点，
 // 也不会调用宿主的 BeforeStart 回调。函数和切面由宿主管理版本。
 type Assembly struct {
-	Graph  *pulse.Graph
+	Graph  *flow.Graph
 	Codecs *durable.Codecs
-	Keys   *pulse.Registry
+	Keys   *flow.Registry
 }
 type Factory func() (Assembly, error)
 
@@ -108,8 +108,8 @@ func (r *Registry) Capabilities() []Route {
 // 后端 setup/Load 必须严格验证 checkpoint 编码；后续 Runtime 的已认领入口
 // 仍必须验证所有已存储的 RunRecord 引用，并在执行前重新确认所有权。
 // Resolve 既不确认租约有效，也不启动执行。
-func (r *Registry) Resolve(ctx context.Context, t Task) (Assembly, pulse.Inputs, error) {
-	var in pulse.Inputs
+func (r *Registry) Resolve(ctx context.Context, t Task) (Assembly, flow.Inputs, error) {
+	var in flow.Inputs
 	validated, err := ParseTask(t.Bytes())
 	if err != nil {
 		return Assembly{}, in, err
@@ -134,11 +134,11 @@ func (r *Registry) Resolve(ctx context.Context, t Task) (Assembly, pulse.Inputs,
 	}
 	in, err = durable.DecodeInputs(ctx, a.Graph, a.Codecs, a.Keys, validated.Payload())
 	if err != nil {
-		return Assembly{}, pulse.Inputs{}, ErrInvalid
+		return Assembly{}, flow.Inputs{}, ErrInvalid
 	}
 	p, err := durable.Prepare(ctx, a.Graph, in, a.Codecs)
 	if err != nil || p.Inputs != validated.InputsFingerprint() {
-		return Assembly{}, pulse.Inputs{}, ErrMismatch
+		return Assembly{}, flow.Inputs{}, ErrMismatch
 	}
 	return a, in, nil
 }

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	"github.com/Luo-root/pulse-durable/internal/snapshotfmt"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func memorySeedDigest(r RunRecord) [32]byte {
@@ -257,42 +257,42 @@ func TestUnifiedRuntimeMemoryManaged500(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := pulse.New("unified", "")
+	g, err := flow.New("unified", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := pulse.NewKey[pulse.Stream[int]]("numbers")
-	err = pulse.ProduceStream(g, "source", "", key, func(_ *pulse.RunCtx, w *pulse.StreamWriter[int]) error {
+	key := flow.NewKey[flow.Stream[int]]("numbers")
+	err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= 500; i++ {
 			if err := w.SendAt(i, i); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, pulse.WithBuffer(1), pulse.WithStreamSource("integers", true))
+	}, flow.WithBuffer(1), flow.WithStreamSource("integers", true))
 	if err != nil {
 		t.Fatal(err)
 	}
 	total := 0
-	err = pulse.ConsumeStream(g, "sum", "", key, func(rc *pulse.RunCtx, v int) error {
-		old, _, err := pulse.GetMessageState[int](rc, "sum")
+	err = flow.ConsumeStream(g, "sum", "", key, func(rc *flow.RunCtx, v int) error {
+		old, _, err := flow.GetMessageState[int](rc, "sum")
 		if err != nil {
 			return err
 		}
 		total = old + v
-		return pulse.SetMessageState(rc, "sum", total)
-	}, pulse.WithMessageHandling(pulse.WithMessageRetry(2, 0)))
+		return flow.SetMessageState(rc, "sum", total)
+	}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts := RunOptions{RunID: "500", Version: "1"}
-	if _, err := rt.Run(context.Background(), g, pulse.Inputs{}, opts); err != nil {
+	if _, err := rt.Run(context.Background(), g, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	if total != 125250 {
 		t.Fatalf("sum=%d", total)
 	}
-	if _, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts); err != nil {
+	if _, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	if total != 125250 {

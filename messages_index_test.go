@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func messageIndexFixture(t *testing.T, count int) (*runState, *deltaTestStore) {
@@ -353,8 +353,8 @@ func TestMessageIndexGenerationRebindRetainsActiveAttempt(t *testing.T) {
 	if _, err := resumed.openMessage(t.Context(), p.messageRequest(1, 3)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("generation rebind accepted a different retry limit: %v", err)
 	}
-	if err := resumed.commitMessage(t.Context(), pulse.CheckpointMessageCommit{Site: p.site, Scope: resumed.record.RootScope,
-		Attempt: opened.Attempt.Scope, Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: input.Stream.ID, Sequence: 1}}}); err == nil {
+	if err := resumed.commitMessage(t.Context(), flow.CheckpointMessageCommit{Site: p.site, Scope: resumed.record.RootScope,
+		Attempt: opened.Attempt.Scope, Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: input.Stream.ID, Sequence: 1}}}); err == nil {
 		t.Fatal("failed message was committed")
 	}
 }

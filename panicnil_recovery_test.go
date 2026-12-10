@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // TestPanicNilModes 在两个隔离子进程中均选中这些测试。
@@ -67,24 +67,24 @@ func (s *panicNilFileSession) Apply(ctx context.Context, batch durable.ChangeBat
 	return s.Session.Apply(ctx, batch)
 }
 
-func panicNilValueGraph(t *testing.T, body *atomic.Int32) (*pulse.Graph, pulse.Key[int]) {
+func panicNilValueGraph(t *testing.T, body *atomic.Int32) (*flow.Graph, flow.Key[int]) {
 	t.Helper()
 	g := recoveryGraph(t, "panicnil-file")
-	key := pulse.NewKey[int]("output")
-	recoveryAdd(t, g, pulse.NewNode("work", "", nil, pulse.Provides(key), func(rc *pulse.RunCtx) error {
+	key := flow.NewKey[int]("output")
+	recoveryAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		body.Add(1)
-		return pulse.Set(rc, key, 7)
+		return flow.Set(rc, key, 7)
 	}))
-	if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
 	return g, key
 }
 
-func panicNilAssertOutput(t *testing.T, execution *pulse.Execution, key pulse.Key[int], wantReady bool) {
+func panicNilAssertOutput(t *testing.T, execution *flow.Execution, key flow.Key[int], wantReady bool) {
 	t.Helper()
-	value, state, err := pulse.ReadOutput(execution, key)
-	if (wantReady && (err != nil || state != pulse.SlotStateReady || value != 7)) || (!wantReady && (state == pulse.SlotStateReady || value != 0)) {
+	value, state, err := flow.ReadOutput(execution, key)
+	if (wantReady && (err != nil || state != flow.SlotStateReady || value != 7)) || (!wantReady && (state == flow.SlotStateReady || value != 0)) {
 		t.Fatalf("output=%d/%s err=%v, want ready=%v with value 7", value, state, err, wantReady)
 	}
 }
@@ -105,13 +105,13 @@ func TestPanicNilFileSaveAuthority(t *testing.T) {
 			store := &panicNilFileStore{Store: base, after: after}
 			var body, downstream atomic.Int32
 			g, key := panicNilValueGraph(t, &body)
-			recoveryAdd(t, g, pulse.NewNode("downstream", "", pulse.Requires(key), nil, func(*pulse.RunCtx) error {
+			recoveryAdd(t, g, flow.NewNode("downstream", "", flow.Requires(key), nil, func(*flow.RunCtx) error {
 				downstream.Add(1)
 				return nil
 			}))
-			execution, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+			execution, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 			checkRecoveryFailure(t, err, nil)
-			if execution == nil || execution.Snapshot().Graph.Status != pulse.GraphStatusFailed || !store.fired.Load() || body.Load() != 1 || downstream.Load() != 0 || store.saves.Load() != store.panicSave.Load() {
+			if execution == nil || execution.Snapshot().Graph.Status != flow.GraphStatusFailed || !store.fired.Load() || body.Load() != 1 || downstream.Load() != 0 || store.saves.Load() != store.panicSave.Load() {
 				t.Fatalf("Save panic published or continued: body=%d downstream=%d saves=%d err=%v", body.Load(), downstream.Load(), store.saves.Load(), err)
 			}
 			panicNilAssertOutput(t, execution, key, false)
@@ -128,7 +128,7 @@ func TestPanicNilFileSaveAuthority(t *testing.T) {
 				t.Fatalf("file authority disagrees with injected boundary: revision=%d confirmed=%v", before.Revision, recoveryHasNode(before, "panicnil-file", "work"))
 			}
 			rt := recoveryRuntime(t, fresh, durable.NewCodecs())
-			execution, err = rt.Resume(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+			execution, err = rt.Resume(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestPanicNilFileSaveAuthority(t *testing.T) {
 			if !recoveryHasNode(confirmed, "panicnil-file", "work") || !recoveryHasNode(confirmed, "panicnil-file", "downstream") {
 				t.Fatal("Resume output lacks confirmed file records")
 			}
-			if _, err := rt.Resume(context.Background(), g, pulse.Inputs{}, recoveryOptions("run")); err != nil || body.Load() != wantBody || downstream.Load() != 1 {
+			if _, err := rt.Resume(context.Background(), g, flow.Inputs{}, recoveryOptions("run")); err != nil || body.Load() != wantBody || downstream.Load() != 1 {
 				t.Fatalf("completed file record replayed business: %v", err)
 			}
 		})
@@ -201,7 +201,7 @@ func TestPanicNilFileCodecAuthority(t *testing.T) {
 			var body atomic.Int32
 			g, key := panicNilValueGraph(t, &body)
 			if failure == "decode-resume" {
-				execution, err := rt.Run(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+				execution, err := rt.Run(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -209,11 +209,11 @@ func TestPanicNilFileCodecAuthority(t *testing.T) {
 			}
 			codec.encodePanic.Store(strings.HasPrefix(failure, "encode-"))
 			codec.decodePanic.Store(strings.HasPrefix(failure, "decode-"))
-			var execution *pulse.Execution
+			var execution *flow.Execution
 			if failure == "decode-resume" {
-				execution, err = rt.Resume(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+				execution, err = rt.Resume(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 			} else {
-				execution, err = rt.Run(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+				execution, err = rt.Run(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 			}
 			checkRecoveryFailure(t, err, nil)
 			if execution == nil || body.Load() != 1 || !strings.Contains(err.Error(), "panicked") {
@@ -235,7 +235,7 @@ func TestPanicNilFileCodecAuthority(t *testing.T) {
 			}
 			rt = recoveryRuntime(t, fresh, panicNilCodecs(t, &panicNilValueCodec{}))
 			for range 2 {
-				execution, err = rt.Resume(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+				execution, err = rt.Resume(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 				if err != nil {
 					t.Fatal(err)
 				}

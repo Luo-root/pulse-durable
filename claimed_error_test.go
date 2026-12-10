@@ -4,14 +4,15 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 节点失败处理期间的检查是安全的；只有在核心汇合工作并发布最终图观察结果后，检查才会变得具有攻击性。
 type claimedInspectionError struct {
 	method    string
 	armed     bool
-	execution *pulse.Execution
+	execution *flow.Execution
 }
 
 func (*claimedInspectionError) Error() string { return "inspection failure" }
@@ -34,7 +35,7 @@ func TestClaimedGuardedCheckpointInspection(t *testing.T) {
 		// 使用真实的 pending Execution，使具有攻击性的方法可以同步重入公共检查，
 		// 就像它们能从 Start 错误路径重入一样。
 		g := testGraph(t, "pending")
-		e, err := g.NewExecution(context.Background(), pulse.Inputs{})
+		e, err := g.NewExecution(context.Background(), flow.Inputs{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +48,7 @@ func TestClaimedGuardedCheckpointInspection(t *testing.T) {
 	if checkpointOrInspectionFailure(nil) {
 		t.Fatal("nil error is not a checkpoint failure")
 	}
-	if !checkpointOrInspectionFailure(&pulse.CheckpointError{Operation: "test", Err: context.Canceled}) {
+	if !checkpointOrInspectionFailure(&pulseerrors.CheckpointError{Operation: "test", Err: context.Canceled}) {
 		t.Fatal("checkpoint classification lost")
 	}
 }
@@ -62,23 +63,23 @@ func TestClaimedLateErrorInspectionPanic(t *testing.T) {
 				defer session.Close()
 				g := testGraph(t, "graph")
 				cause := &claimedInspectionError{method: method}
-				testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { return cause }))
+				testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { return cause }))
 				opts := testOptions("run")
 				if action == "Resume" {
-					opts.BeforeStart = func(*pulse.Execution) error { return context.Canceled }
-					if _, outcome, err := rt.RunClaimed(context.Background(), session, g, pulse.Inputs{}, opts); err == nil || outcome != OutcomeInterrupted {
+					opts.BeforeStart = func(*flow.Execution) error { return context.Canceled }
+					if _, outcome, err := rt.RunClaimed(context.Background(), session, g, flow.Inputs{}, opts); err == nil || outcome != OutcomeInterrupted {
 						t.Fatal("prepare active run")
 					}
 				}
-				opts.BeforeStart = func(e *pulse.Execution) error { cause.execution = e; return nil }
-				opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{GraphFinished: func(_ pulse.Site, _ pulse.NodeFinishReason, _ error) { cause.armed = true }})}
-				var e *pulse.Execution
+				opts.BeforeStart = func(e *flow.Execution) error { cause.execution = e; return nil }
+				opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{GraphFinished: func(_ flow.Site, _ flow.NodeFinishReason, _ error) { cause.armed = true }})}
+				var e *flow.Execution
 				var outcome Outcome
 				var err error
 				if action == "Run" {
-					e, outcome, err = rt.RunClaimed(context.Background(), session, g, pulse.Inputs{}, opts)
+					e, outcome, err = rt.RunClaimed(context.Background(), session, g, flow.Inputs{}, opts)
 				} else {
-					e, outcome, err = rt.ResumeClaimed(context.Background(), session, g, pulse.Inputs{}, opts)
+					e, outcome, err = rt.ResumeClaimed(context.Background(), session, g, flow.Inputs{}, opts)
 				}
 				if e == nil || err != cause || outcome != OutcomeInfrastructure {
 					t.Fatalf("late inspection must be contained conservatively: execution=%t outcome=%s", e != nil, outcome)

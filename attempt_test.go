@@ -4,7 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -22,16 +23,16 @@ func TestPersistentRetryLimitMismatchStopsBeforeBusiness(t *testing.T) {
 		return false
 	}}
 	var calls atomic.Int32
-	makeGraph := func(limit int) *pulse.Graph {
+	makeGraph := func(limit int) *flow.Graph {
 		g := testGraph(t, "graph")
-		testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { calls.Add(1); return errors.New("failed") }, pulse.Retry(limit, 0)))
+		testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return errors.New("failed") }, flow.Retry(limit, 0)))
 		return g
 	}
 	rt := testRuntime(t, store, NewCodecs())
-	if _, err := rt.Run(context.Background(), makeGraph(2), pulse.Inputs{}, testOptions("run")); err == nil {
+	if _, err := rt.Run(context.Background(), makeGraph(2), flow.Inputs{}, testOptions("run")); err == nil {
 		t.Fatal("fault ignored")
 	}
-	if _, err := rt.Resume(context.Background(), makeGraph(3), pulse.Inputs{}, testOptions("run")); !errors.Is(err, ErrConflict) {
+	if _, err := rt.Resume(context.Background(), makeGraph(3), flow.Inputs{}, testOptions("run")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("Retry limit drift: %v", err)
 	}
 	if calls.Load() != 1 {
@@ -41,42 +42,42 @@ func TestPersistentRetryLimitMismatchStopsBeforeBusiness(t *testing.T) {
 
 func TestChildActualInputFingerprintRejectsChangedFixedValue(t *testing.T) {
 	var calls atomic.Int32
-	makeGraph := func(fixed int) *pulse.Graph {
+	makeGraph := func(fixed int) *flow.Graph {
 		child := testGraph(t, "child")
-		input, output := pulse.NewKey[int]("input"), pulse.NewKey[int]("output")
-		if err := child.DeclareInput(pulse.NewPort(input)); err != nil {
+		input, output := flow.NewKey[int]("input"), flow.NewKey[int]("output")
+		if err := child.DeclareInput(flow.NewPort(input)); err != nil {
 			t.Fatal(err)
 		}
-		if err := child.DeclareOutput(pulse.NewPort(output)); err != nil {
+		if err := child.DeclareOutput(flow.NewPort(output)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, child, pulse.NewNode("work", "", pulse.Requires(input), pulse.Provides(output), func(rc *pulse.RunCtx) error {
+		testAdd(t, child, flow.NewNode("work", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 			calls.Add(1)
-			v, err := pulse.Get(rc, input)
+			v, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, output, v)
+			return flow.Set(rc, output, v)
 		}))
 		g := testGraph(t, "parent")
-		parentOut := pulse.NewKey[int]("parent-output")
-		if err := pulse.Sub(g, "mount", "", []pulse.SubBind{pulse.Fix(input, fixed), pulse.Out(output, parentOut)}, child); err != nil {
+		parentOut := flow.NewKey[int]("parent-output")
+		if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Fix(input, fixed), flow.Out(output, parentOut)}, child); err != nil {
 			t.Fatal(err)
 		}
 		return g
 	}
 	store := &faultStore{Store: NewMemoryStore(), after: true, failure: errors.New("uncertain child commit"), match: func(r RunRecord) bool { return recordHasNode(r, "child", "work") }}
 	rt := testRuntime(t, store, NewCodecs())
-	if _, err := rt.Run(context.Background(), makeGraph(1), pulse.Inputs{}, testOptions("run")); err == nil {
+	if _, err := rt.Run(context.Background(), makeGraph(1), flow.Inputs{}, testOptions("run")); err == nil {
 		t.Fatal("fault ignored")
 	}
-	if _, err := rt.Resume(context.Background(), makeGraph(2), pulse.Inputs{}, testOptions("run")); !errors.Is(err, ErrConflict) {
+	if _, err := rt.Resume(context.Background(), makeGraph(2), flow.Inputs{}, testOptions("run")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("fixed input changed: %v", err)
 	}
 	if calls.Load() != 1 {
 		t.Fatal("changed child input entered business")
 	}
-	if _, err := rt.Resume(context.Background(), makeGraph(1), pulse.Inputs{}, testOptions("run")); err != nil {
+	if _, err := rt.Resume(context.Background(), makeGraph(1), flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 {
@@ -88,20 +89,20 @@ func TestReliableChildErrorCannotBeSwallowedByParent(t *testing.T) {
 	var calls [3]atomic.Int32
 	child, out := childChain(t, &calls)
 	g := testGraph(t, "parent")
-	bridged := pulse.NewKey[int]("bridged")
-	if err := pulse.Sub(g, "mount", "", []pulse.SubBind{pulse.Out(out, bridged)}, child,
-		func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { _ = next(rc); return nil }); err != nil {
+	bridged := flow.NewKey[int]("bridged")
+	if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(out, bridged)}, child,
+		func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { _ = next(rc); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	store := &faultStore{Store: NewMemoryStore(), after: true, failure: pulse.ErrSkipped, match: func(r RunRecord) bool { return recordHasNode(r, "child", "C2") }}
+	store := &faultStore{Store: NewMemoryStore(), after: true, failure: pulseerrors.ErrSkipped, match: func(r RunRecord) bool { return recordHasNode(r, "child", "C2") }}
 	rt := testRuntime(t, store, NewCodecs())
-	if _, err := rt.Run(context.Background(), g, pulse.Inputs{}, testOptions("run")); err == nil {
+	if _, err := rt.Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 		t.Fatal("parent swallowed reliability failure")
 	}
 	if recordHasNode(readRecord(t, store, "run"), "parent", "mount") {
 		t.Fatal("parent committed after swallowed child storage error")
 	}
-	if _, err := rt.Resume(context.Background(), g, pulse.Inputs{}, testOptions("run")); err != nil {
+	if _, err := rt.Resume(context.Background(), g, flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 	for i := range calls {
@@ -116,8 +117,8 @@ func TestProtocolRejectsFailedAncestorsAndCommitsNodeRootAtomically(t *testing.T
 	var calls [3]atomic.Int32
 	child, output := childChain(t, &calls)
 	g := testGraph(t, "parent")
-	parentOut := pulse.NewKey[int]("bridged")
-	if err := pulse.Sub(g, "mount", "", []pulse.SubBind{pulse.Out(output, parentOut)}, child); err != nil {
+	parentOut := flow.NewKey[int]("bridged")
+	if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(output, parentOut)}, child); err != nil {
 		t.Fatal(err)
 	}
 	def, err := inspectDefinition(g, NewCodecs().snapshot())
@@ -146,11 +147,11 @@ func TestProtocolRejectsFailedAncestorsAndCommitsNodeRootAtomically(t *testing.T
 	if err := state.initialize(ctx, proposed); err != nil {
 		t.Fatal(err)
 	}
-	root, err := state.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: pulse.Site{Graph: "parent"}, Parent: rootScope, NodeID: "mount", Limit: 1})
+	root, err := state.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: flow.Site{Graph: "parent"}, Parent: rootScope, NodeID: "mount", Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	retryReq := pulse.CheckpointAttemptRequest{Site: pulse.Site{Graph: "parent"}, Parent: root.Scope, NodeID: "mount", Boundary: "aspect/0", Limit: 2}
+	retryReq := flow.CheckpointAttemptRequest{Site: flow.Site{Graph: "parent"}, Parent: root.Scope, NodeID: "mount", Boundary: "aspect/0", Limit: 2}
 	first, err := state.openAttempt(ctx, retryReq)
 	if err != nil {
 		t.Fatal(err)
@@ -160,20 +161,20 @@ func TestProtocolRejectsFailedAncestorsAndCommitsNodeRootAtomically(t *testing.T
 	if err != nil || again.Scope != first.Scope || state.record.Revision != version {
 		t.Fatal("active retry was not acknowledged without a new Save")
 	}
-	childSite := pulse.Site{Graph: "child", Path: "mount"}
-	if _, err := state.openChild(ctx, pulse.CheckpointChild{Site: childSite, Attempt: first.Scope, NodeID: "mount", Graph: "child"}); err != nil {
+	childSite := flow.Site{Graph: "child", Path: "mount"}
+	if _, err := state.openChild(ctx, flow.CheckpointChild{Site: childSite, Attempt: first.Scope, NodeID: "mount", Graph: "child"}); err != nil {
 		t.Fatal(err)
 	}
-	c1, err := state.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: childSite, Parent: first.Scope, NodeID: "C1", Limit: 1})
+	c1, err := state.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: childSite, Parent: first.Scope, NodeID: "C1", Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c2, err := state.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: childSite, Parent: first.Scope, NodeID: "C2", Limit: 1})
+	c2, err := state.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: childSite, Parent: first.Scope, NodeID: "C2", Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	commitC1 := pulse.CheckpointCommit{Site: childSite, Scope: first.Scope, Attempt: c1.Scope, Node: pulse.NodeCheckpoint{NodeID: "C1", Reason: pulse.NodeCompleted,
-		Outputs: []pulse.CheckpointOutput{{Key: pulse.CheckpointKey{Name: "one", Type: reflect.TypeFor[int]()}, State: pulse.SlotStateReady, Value: 1}}}}
+	commitC1 := flow.CheckpointCommit{Site: childSite, Scope: first.Scope, Attempt: c1.Scope, Node: flow.NodeCheckpoint{NodeID: "C1", Reason: flow.NodeCompleted,
+		Outputs: []flow.CheckpointOutput{{Key: flow.CheckpointKey{Name: "one", Type: reflect.TypeFor[int]()}, State: flow.SlotStateReady, Value: 1}}}}
 	if err := state.commit(ctx, commitC1); err != nil {
 		t.Fatal(err)
 	}
@@ -189,12 +190,12 @@ func TestProtocolRejectsFailedAncestorsAndCommitsNodeRootAtomically(t *testing.T
 		t.Fatalf("next retry: %+v %v", second, err)
 	}
 	version = state.record.Revision
-	commitC2 := pulse.CheckpointCommit{Site: childSite, Scope: first.Scope, Attempt: c2.Scope, Node: pulse.NodeCheckpoint{NodeID: "C2", Reason: pulse.NodeCompleted,
-		Outputs: []pulse.CheckpointOutput{{Key: pulse.CheckpointKey{Name: "two", Type: reflect.TypeFor[int]()}, State: pulse.SlotStateReady, Value: 2}}}}
+	commitC2 := flow.CheckpointCommit{Site: childSite, Scope: first.Scope, Attempt: c2.Scope, Node: flow.NodeCheckpoint{NodeID: "C2", Reason: flow.NodeCompleted,
+		Outputs: []flow.CheckpointOutput{{Key: flow.CheckpointKey{Name: "two", Type: reflect.TypeFor[int]()}, State: flow.SlotStateReady, Value: 2}}}}
 	if err := state.commit(ctx, commitC2); err == nil {
 		t.Fatal("failed ancestor allowed a late descendant commit")
 	}
-	if _, err := state.openChild(ctx, pulse.CheckpointChild{Site: childSite, Attempt: first.Scope, NodeID: "mount", Graph: "child"}); err == nil {
+	if _, err := state.openChild(ctx, flow.CheckpointChild{Site: childSite, Attempt: first.Scope, NodeID: "mount", Graph: "child"}); err == nil {
 		t.Fatal("failed child scope reopened")
 	}
 	if state.record.Revision != version {
@@ -254,7 +255,7 @@ func TestAttemptObservationReportsAllocationAndActiveReclamation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	g := testGraph(t, "observed")
-	testAdd(t, g, pulse.NewNode("work", "真实桥分支", nil, nil, nil))
+	testAdd(t, g, flow.NewNode("work", "真实桥分支", nil, nil, nil))
 	definition, err := inspectDefinition(g, NewCodecs().snapshot())
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +276,7 @@ func TestAttemptObservationReportsAllocationAndActiveReclamation(t *testing.T) {
 	if err := state.initialize(ctx, cloneRecord(state.record)); err != nil {
 		t.Fatal(err)
 	}
-	open := func(req pulse.CheckpointAttemptRequest, resumed bool) pulse.CheckpointAttempt {
+	open := func(req flow.CheckpointAttemptRequest, resumed bool) flow.CheckpointAttempt {
 		t.Helper()
 		a, err := state.openAttempt(ctx, req)
 		if err != nil || a.Resumed == nil || *a.Resumed != resumed {
@@ -283,14 +284,14 @@ func TestAttemptObservationReportsAllocationAndActiveReclamation(t *testing.T) {
 		}
 		return a
 	}
-	rootReq := pulse.CheckpointAttemptRequest{Site: pulse.Site{Graph: "observed", Execution: "first"}, Parent: "root", NodeID: "work", Limit: 1}
+	rootReq := flow.CheckpointAttemptRequest{Site: flow.Site{Graph: "observed", Execution: "first"}, Parent: "root", NodeID: "work", Limit: 1}
 	root := open(rootReq, false)
 	revision := state.record.Revision
 	rootReq.Site.Execution = "fresh-execution"
 	if active := open(rootReq, true); active.Scope != root.Scope || active.Index != root.Index || state.record.Revision != revision {
 		t.Fatal("active root reallocation changed identity or saved a new revision")
 	}
-	retryReq := pulse.CheckpointAttemptRequest{Site: rootReq.Site, Parent: root.Scope, NodeID: "work", Boundary: "aspect/0", Limit: 2}
+	retryReq := flow.CheckpointAttemptRequest{Site: rootReq.Site, Parent: root.Scope, NodeID: "work", Boundary: "aspect/0", Limit: 2}
 	first := open(retryReq, false)
 	revision = state.record.Revision
 	if active := open(retryReq, true); active.Scope != first.Scope || active.Index != 1 || state.record.Revision != revision {
@@ -331,13 +332,13 @@ func committedAttemptValues(t *testing.T, skipped bool) streamProtocol {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output := pulse.CheckpointOutput{Key: p.value, State: pulse.SlotStateReady, Value: 42}
+	output := flow.CheckpointOutput{Key: p.value, State: flow.SlotStateReady, Value: 42}
 	if skipped {
-		output.State, output.Value = pulse.SlotStateSkipped, nil
+		output.State, output.Value = flow.SlotStateSkipped, nil
 	}
-	if err := p.s.commitMessage(ctx, pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: message.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
-		Values: []pulse.CheckpointOutput{output}}); err != nil {
+	if err := p.s.commitMessage(ctx, flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: message.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
+		Values: []flow.CheckpointOutput{output}}); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -346,7 +347,7 @@ func committedAttemptValues(t *testing.T, skipped bool) streamProtocol {
 func TestActiveRootRestoresCommittedMessageValuesOnly(t *testing.T) {
 	p := committedAttemptValues(t, false)
 	ctx := context.Background()
-	request := pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.s.record.RootScope, NodeID: "processor", Limit: 1}
+	request := flow.CheckpointAttemptRequest{Site: p.site, Parent: p.s.record.RootScope, NodeID: "processor", Limit: 1}
 	before := cloneRecord(p.s.record)
 	attempt, err := p.s.openAttempt(ctx, request)
 	if err != nil {
@@ -356,14 +357,14 @@ func TestActiveRootRestoresCommittedMessageValuesOnly(t *testing.T) {
 		t.Fatalf("active root did not reclaim its values: %+v", attempt)
 	}
 	value := attempt.Values[0]
-	if value.Key != p.value || value.State != pulse.SlotStateReady || value.Value != 42 || value.Stream != nil {
+	if value.Key != p.value || value.State != flow.SlotStateReady || value.Value != 42 || value.Stream != nil {
 		t.Fatalf("incorrect restored value: %+v", value)
 	}
 	if !reflect.DeepEqual(before, p.s.record) {
 		t.Fatal("restoring ordinary values changed the durable record")
 	}
 	// Retry 和消息预算只返回自己的游标，不得夹带根节点输出。
-	retry := pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "aspect/0", Limit: 2}
+	retry := flow.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "aspect/0", Limit: 2}
 	for range 2 {
 		attempt, err := p.s.openAttempt(ctx, retry)
 		if err != nil || len(attempt.Values) != 0 {
@@ -390,12 +391,12 @@ func TestActiveRootRestoresCommittedMessageValuesOnly(t *testing.T) {
 
 func TestActiveRootRestoresSkippedMessageValue(t *testing.T) {
 	p := committedAttemptValues(t, true)
-	attempt, err := p.s.openAttempt(context.Background(), pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.s.record.RootScope, NodeID: "processor", Limit: 1})
+	attempt, err := p.s.openAttempt(context.Background(), flow.CheckpointAttemptRequest{Site: p.site, Parent: p.s.record.RootScope, NodeID: "processor", Limit: 1})
 	if err != nil || len(attempt.Values) != 1 {
 		t.Fatalf("skipped value restore: %+v %v", attempt, err)
 	}
 	value := attempt.Values[0]
-	if value.Key != p.value || value.State != pulse.SlotStateSkipped || value.Value != nil || value.Stream != nil {
+	if value.Key != p.value || value.State != flow.SlotStateSkipped || value.Value != nil || value.Stream != nil {
 		t.Fatalf("skip was changed during recovery: %+v", value)
 	}
 }
@@ -424,7 +425,7 @@ func TestRestoredAttemptValuesRejectInvalidPayloads(t *testing.T) {
 			record.Managed[key] = managed
 			state := &runState{def: p.s.def, session: p.s.session, record: record}
 			before := cloneRecord(record)
-			_, err := state.openAttempt(context.Background(), pulse.CheckpointAttemptRequest{Site: p.site, Parent: record.RootScope, NodeID: "processor", Limit: 1})
+			_, err := state.openAttempt(context.Background(), flow.CheckpointAttemptRequest{Site: p.site, Parent: record.RootScope, NodeID: "processor", Limit: 1})
 			if err == nil {
 				t.Fatal("invalid restored output accepted")
 			}

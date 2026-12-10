@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 应用保存等待事实并取消本轮；另一个进程审批后用同一 RunID 恢复。
@@ -97,19 +97,19 @@ func approvalProcess(t *testing.T, role, dir string) {
 		_, writeErr := file.WriteString("call\n")
 		return errors.Join(writeErr, file.Close())
 	}
-	artifact, result := pulse.NewKey[string]("artifact"), pulse.NewKey[string]("result")
-	g, err := pulse.New("approval-composition", "宿主等待协议与切面重入", pulse.WithMaxRunning(1))
+	artifact, result := flow.NewKey[string]("artifact"), flow.NewKey[string]("result")
+	g, err := flow.New("approval-composition", "宿主等待协议与切面重入", flow.WithMaxRunning(1))
 	approvalOK(t, err)
-	approvalOK(t, g.DeclareOutput(pulse.NewPort(result)))
-	approvalOK(t, g.Add(pulse.NewNode("build", "已确认构建只运行一次", nil, pulse.Provides(artifact), func(rc *pulse.RunCtx) error {
+	approvalOK(t, g.DeclareOutput(flow.NewPort(result)))
+	approvalOK(t, g.Add(flow.NewNode("build", "已确认构建只运行一次", nil, flow.Provides(artifact), func(rc *flow.RunCtx) error {
 		if err := count("build"); err != nil {
 			return err
 		}
-		return pulse.Set(rc, artifact, "artifact:abc")
+		return flow.Set(rc, artifact, "artifact:abc")
 	})))
-	gate := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	gate := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		// 切面先等待真实前置成果，避免在构建确认前取消整轮。
-		if _, err := pulse.Get(rc, artifact); err != nil {
+		if _, err := flow.Get(rc, artifact); err != nil {
 			return err
 		}
 		if err := count("gate"); err != nil {
@@ -131,15 +131,15 @@ func approvalProcess(t *testing.T, role, dir string) {
 		}
 		return next(rc)
 	}
-	approvalOK(t, g.Add(pulse.NewNode("deploy", "批准后执行", pulse.Requires(artifact), pulse.Provides(result), func(rc *pulse.RunCtx) error {
-		value, err := pulse.Get(rc, artifact)
+	approvalOK(t, g.Add(flow.NewNode("deploy", "批准后执行", flow.Requires(artifact), flow.Provides(result), func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, artifact)
 		if err != nil {
 			return err
 		}
 		if err := count("deploy"); err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, value+"@production")
+		return flow.Set(rc, result, value+"@production")
 	}, gate)))
 	store, err := filestore.New(filepath.Join(dir, "checkpoints"))
 	approvalOK(t, err)
@@ -147,40 +147,40 @@ func approvalProcess(t *testing.T, role, dir string) {
 	approvalOK(t, err)
 	opts := durable.RunOptions{RunID: "approval-run", Version: "approval/1"}
 	if role == "pause" {
-		e, err := runtime.Run(ctx, g, pulse.Inputs{}, opts)
-		if !errors.Is(err, context.Canceled) || context.Cause(ctx) != waitCause || e == nil || e.Snapshot().Graph.Status != pulse.GraphStatusCanceled {
+		e, err := runtime.Run(ctx, g, flow.Inputs{}, opts)
+		if !errors.Is(err, context.Canceled) || context.Cause(ctx) != waitCause || e == nil || e.Snapshot().Graph.Status != flow.GraphStatusCanceled {
 			t.Fatalf("intentional cancellation: execution=%v err=%v cause=%v", e != nil, err, context.Cause(ctx))
 		}
 		return
 	}
-	e, err := runtime.Resume(ctx, g, pulse.Inputs{}, opts)
+	e, err := runtime.Resume(ctx, g, flow.Inputs{}, opts)
 	approvalOK(t, err)
-	value, state, err := pulse.ReadOutput(e, result)
+	value, state, err := flow.ReadOutput(e, result)
 	approvalOK(t, err)
-	if value != "artifact:abc@production" || state != pulse.SlotStateReady {
+	if value != "artifact:abc@production" || state != flow.SlotStateReady {
 		t.Fatalf("resumed result=%q state=%s", value, state)
 	}
 }
 
 func TestBusinessWaitingErrorDoesNotSuspendRun(t *testing.T) {
-	g, err := pulse.New("waiting-error", "普通错误不能代替宿主取消协议")
+	g, err := flow.New("waiting-error", "普通错误不能代替宿主取消协议")
 	approvalOK(t, err)
 	waiting := errors.New("still waiting")
 	gateCalls, bodyCalls := 0, 0
-	approvalOK(t, g.Add(pulse.NewNode("work", "业务错误消耗根尝试", nil, nil, func(*pulse.RunCtx) error {
+	approvalOK(t, g.Add(flow.NewNode("work", "业务错误消耗根尝试", nil, nil, func(*flow.RunCtx) error {
 		bodyCalls++
 		return nil
-	}, func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
+	}, func(*flow.RunCtx, func(*flow.RunCtx) error) error {
 		gateCalls++
 		return waiting
 	})))
 	runtime, err := durable.New(durable.NewMemoryStore(), durable.NewCodecs())
 	approvalOK(t, err)
 	opts := durable.RunOptions{RunID: "waiting-error", Version: "1"}
-	if _, err := runtime.Run(t.Context(), g, pulse.Inputs{}, opts); !errors.Is(err, waiting) {
+	if _, err := runtime.Run(t.Context(), g, flow.Inputs{}, opts); !errors.Is(err, waiting) {
 		t.Fatalf("business error changed: %v", err)
 	}
-	if _, err := runtime.Resume(t.Context(), g, pulse.Inputs{}, opts); err == nil || gateCalls != 1 || bodyCalls != 0 {
+	if _, err := runtime.Resume(t.Context(), g, flow.Inputs{}, opts); err == nil || gateCalls != 1 || bodyCalls != 0 {
 		t.Fatalf("failure was silently resumed: err=%v gates=%d bodies=%d", err, gateCalls, bodyCalls)
 	}
 }

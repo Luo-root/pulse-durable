@@ -1,8 +1,8 @@
 # PostgreSQL 使用教程
 
-本文描述当前未发布 checkout 的破坏性 `Initialize`/`Apply` API，需要 **Go 1.26+**、**Pulse v0.5.2**。当前根与独立 PostgreSQL 源码工作区的实库验证已通过；这不代表新版已发布或独立安装验证通过。旧版 `Session.Save` 和 `RunOptions.RequireDelta` 不再提供；所有官方后端统一新协议，没有可选增量模式或整记录写入回退。`durable.New` 和 Runtime Run/Resume 不需要额外开关。
+本文描述当前未发布 checkout 的破坏性 `Initialize`/`Apply` API，需要 **Go 1.26+**。当前根与独立 PostgreSQL 源码工作区的实库验证已通过；这不代表新版已发布或独立安装验证通过。旧版 `Session.Save` 和 `RunOptions.RequireDelta` 不再提供；所有官方后端统一新协议，没有可选增量模式或整记录写入回退。`durable.New` 和 Runtime Run/Resume 不需要额外开关。
 
-postgresstore/go.mod 已固定可下载根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3`，包含本轮根包契约，是开发提交而非 tag。当前根与独立 PostgreSQL 源码实库、中英文教程三进程验证均已通过；完整 postgresstore 开发 pin 为 `v0.1.1-0.20261108164227-4babad07420f`，已可下载并通过无 replace 的独立消费者构建与 race 检查；它不是正式 tag。按[贡献指南](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)验证本地 checkout，tag 状态见 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)。
+本模块的 `go.mod` 固定独立构建使用的 Pulse 和 Durable 依赖。验证当前源码时，按[安装](installation.md)使用包含根模块和后端的工作区。
 
 ## 1. 准备数据库与安装模块
 

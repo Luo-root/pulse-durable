@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestRecordGrowthHistorySurvivesDrainAndResume(t *testing.T) {
@@ -50,7 +50,7 @@ func TestRecordGrowthHistorySurvivesDrainAndResume(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	resumed, err := growthRuntime(t, reopened).Resume(ctx, g, pulse.Inputs{}, durable.RunOptions{RunID: "growth-run", Version: "growth/1"})
+	resumed, err := growthRuntime(t, reopened).Resume(ctx, g, flow.Inputs{}, durable.RunOptions{RunID: "growth-run", Version: "growth/1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,18 +276,18 @@ func growthValue(tb testing.TB, name string, value any, typeID string) durable.V
 	return durable.ValueRecord{Name: name, TypeID: typeID, Version: "1", State: "ready", Data: data, Digest: hex.EncodeToString(digest[:])}
 }
 
-func growthGraph(tb testing.TB, count, payloadBytes int) (*pulse.Graph, pulse.Key[string], *atomic.Int64) {
+func growthGraph(tb testing.TB, count, payloadBytes int) (*flow.Graph, flow.Key[string], *atomic.Int64) {
 	tb.Helper()
-	g, err := pulse.New("record-growth", "")
+	g, err := flow.New("record-growth", "")
 	if err != nil {
 		tb.Fatal(err)
 	}
-	input, output := pulse.NewKey[pulse.Stream[string]]("input"), pulse.NewKey[string]("last")
+	input, output := flow.NewKey[flow.Stream[string]]("input"), flow.NewKey[string]("last")
 	calls := new(atomic.Int64)
 	payload := strings.Repeat("x", payloadBytes)
-	err = g.Add(pulse.NewNode("source", "", nil, pulse.Provides(input), func(rc *pulse.RunCtx) error {
+	err = g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		calls.Add(1)
-		writer, err := pulse.OpenStream(rc, input, pulse.WithBuffer(1), pulse.WithStreamSource("growth-source", true))
+		writer, err := flow.OpenStream(rc, input, flow.WithBuffer(1), flow.WithStreamSource("growth-source", true))
 		if err != nil {
 			return err
 		}
@@ -301,9 +301,9 @@ func growthGraph(tb testing.TB, count, payloadBytes int) (*pulse.Graph, pulse.Ke
 	if err != nil {
 		tb.Fatal(err)
 	}
-	err = g.Add(pulse.NewNode("sink", "", pulse.Requires(input), pulse.Provides(output), func(rc *pulse.RunCtx) error {
+	err = g.Add(flow.NewNode("sink", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 		calls.Add(1)
-		stream, err := pulse.Get(rc, input)
+		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
 		}
@@ -315,17 +315,17 @@ func growthGraph(tb testing.TB, count, payloadBytes int) (*pulse.Graph, pulse.Ke
 			if err != nil {
 				return err
 			}
-			if err := pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value string) error {
-				previous, _, err := pulse.GetMessageState[int](rc, "bytes")
+			if err := flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, value string) error {
+				previous, _, err := flow.GetMessageState[int](rc, "bytes")
 				if err != nil {
 					return err
 				}
 				next := previous + len(value)
-				if err := pulse.SetMessageState(rc, "bytes", next); err != nil {
+				if err := flow.SetMessageState(rc, "bytes", next); err != nil {
 					return err
 				}
 				if next == count*payloadBytes {
-					return pulse.Set(rc, output, value)
+					return flow.Set(rc, output, value)
 				}
 				return nil
 			}); err != nil {
@@ -336,7 +336,7 @@ func growthGraph(tb testing.TB, count, payloadBytes int) (*pulse.Graph, pulse.Ke
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
 		tb.Fatal(err)
 	}
 	return g, output, calls
@@ -351,21 +351,21 @@ func growthRuntime(tb testing.TB, store durable.Store) *durable.Runtime {
 	return rt
 }
 
-func growthRun(tb testing.TB, rt *durable.Runtime, g *pulse.Graph, runID string) *pulse.Execution {
+func growthRun(tb testing.TB, rt *durable.Runtime, g *flow.Graph, runID string) *flow.Execution {
 	tb.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	e, err := rt.Run(ctx, g, pulse.Inputs{}, durable.RunOptions{RunID: runID, Version: "growth/1"})
+	e, err := rt.Run(ctx, g, flow.Inputs{}, durable.RunOptions{RunID: runID, Version: "growth/1"})
 	if err != nil {
 		tb.Fatal(err)
 	}
 	return e
 }
 
-func growthCheckOutput(tb testing.TB, e *pulse.Execution, output pulse.Key[string], payloadBytes int) {
+func growthCheckOutput(tb testing.TB, e *flow.Execution, output flow.Key[string], payloadBytes int) {
 	tb.Helper()
-	value, state, err := pulse.ReadOutput(e, output)
-	if err != nil || state != pulse.SlotStateReady || value != strings.Repeat("x", payloadBytes) {
+	value, state, err := flow.ReadOutput(e, output)
+	if err != nil || state != flow.SlotStateReady || value != strings.Repeat("x", payloadBytes) {
 		tb.Fatalf("output length=%d state=%s err=%v", len(value), state, err)
 	}
 }

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type batchCaptureStore struct {
@@ -61,36 +61,36 @@ type editEnvelope struct {
 func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 	c, admin, ns := integration(t)
 	ctx := context.Background()
-	g, e := pulse.New("atomic-pg", "")
+	g, e := flow.New("atomic-pg", "")
 	if e != nil {
 		t.Fatal(e)
 	}
 	finished := make(chan struct{})
-	input := pulse.NewKey[pulse.Stream[int]]("input")
-	left := pulse.NewKey[pulse.Stream[int]]("left")
-	right := pulse.NewKey[pulse.Stream[int]]("right")
-	e = pulse.ProduceStream(g, "source", "", input, func(_ *pulse.RunCtx, w *pulse.StreamWriter[int]) error {
+	input := flow.NewKey[flow.Stream[int]]("input")
+	left := flow.NewKey[flow.Stream[int]]("left")
+	right := flow.NewKey[flow.Stream[int]]("right")
+	e = flow.ProduceStream(g, "source", "", input, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := 1; i <= 2; i++ {
 			if e := w.SendAt(i, i); e != nil {
 				return e
 			}
 		}
 		return nil
-	}, pulse.WithBuffer(4), pulse.WithStreamSource("atomic/input", true))
+	}, flow.WithBuffer(4), flow.WithStreamSource("atomic/input", true))
 	if e != nil {
 		t.Fatal(e)
 	}
-	e = g.Add(pulse.NewNode("process", "", pulse.Requires(input), pulse.Deps(pulse.Provides(left), pulse.Provides(right)), func(rc *pulse.RunCtx) error {
+	e = g.Add(flow.NewNode("process", "", flow.Requires(input), flow.Deps(flow.Provides(left), flow.Provides(right)), func(rc *flow.RunCtx) error {
 		defer close(finished)
-		l, e := pulse.OpenStream(rc, left, pulse.WithBuffer(4), pulse.WithStreamSource("atomic/left", true))
+		l, e := flow.OpenStream(rc, left, flow.WithBuffer(4), flow.WithStreamSource("atomic/left", true))
 		if e != nil {
 			return e
 		}
-		r, e := pulse.OpenStream(rc, right, pulse.WithBuffer(4), pulse.WithStreamSource("atomic/right", true))
+		r, e := flow.OpenStream(rc, right, flow.WithBuffer(4), flow.WithStreamSource("atomic/right", true))
 		if e != nil {
 			return e
 		}
-		stream, e := pulse.Get(rc, input)
+		stream, e := flow.Get(rc, input)
 		if e != nil {
 			return e
 		}
@@ -102,8 +102,8 @@ func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 			if e != nil {
 				return e
 			}
-			if e = pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, v int) error {
-				if e := pulse.SetMessageState(rc, "remove", v); e != nil {
+			if e = flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, v int) error {
+				if e := flow.SetMessageState(rc, "remove", v); e != nil {
 					return e
 				}
 				if e := l.Send(v * 10); e != nil {
@@ -118,11 +118,11 @@ func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for i, key := range []pulse.Key[pulse.Stream[int]]{left, right} {
+	for i, key := range []flow.Key[flow.Stream[int]]{left, right} {
 		key := key
-		e = g.Add(pulse.NewNode(fmt.Sprint("sink", i), "", pulse.Requires(key), nil, func(rc *pulse.RunCtx) error {
+		e = g.Add(flow.NewNode(fmt.Sprint("sink", i), "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 			<-finished
-			stream, e := pulse.Get(rc, key)
+			stream, e := flow.Get(rc, key)
 			if e != nil {
 				return e
 			}
@@ -143,7 +143,7 @@ func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	task, e := d.NewTask(ctx, d.Identity{Namespace: ns, RunID: "atomic"}, "atomic", "v1", g, pulse.Inputs{}, durable.NewCodecs())
+	task, e := d.NewTask(ctx, d.Identity{Namespace: ns, RunID: "atomic"}, "atomic", "v1", g, flow.Inputs{}, durable.NewCodecs())
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -152,7 +152,7 @@ func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = rt.Run(ctx, g, pulse.Inputs{}, durable.RunOptions{RunID: "atomic", Version: "v1"}); e != nil {
+	if _, e = rt.Run(ctx, g, flow.Inputs{}, durable.RunOptions{RunID: "atomic", Version: "v1"}); e != nil {
 		t.Fatal(e)
 	}
 	index := -1

@@ -4,26 +4,26 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 每个进程安装相同版本的 assembly，而不是序列化的 closure。
 func portableAssembly() (distributed.Assembly, error) {
-	g, err := pulse.New("portable-example", "finite input")
+	g, err := flow.New("portable-example", "finite input")
 	if err != nil {
 		return distributed.Assembly{}, err
 	}
-	key := pulse.NewKey[string]("document")
-	if err = g.DeclareInput(pulse.NewPort(key)); err != nil {
+	key := flow.NewKey[string]("document")
+	if err = g.DeclareInput(flow.NewPort(key)); err != nil {
 		return distributed.Assembly{}, err
 	}
-	if err = g.DeclareOutput(pulse.NewPort(key)); err != nil {
+	if err = g.DeclareOutput(flow.NewPort(key)); err != nil {
 		return distributed.Assembly{}, err
 	}
-	keys := pulse.NewRegistry()
-	if err = pulse.RegisterKey(keys, key); err != nil {
+	keys := flow.NewRegistry()
+	if err = flow.RegisterKey(keys, key); err != nil {
 		return distributed.Assembly{}, err
 	}
 	return distributed.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: keys}, nil
@@ -35,8 +35,8 @@ func ExampleRegistry_Resolve() {
 	if err != nil {
 		panic(err)
 	}
-	var in pulse.Inputs
-	if err = pulse.Seed(&in, pulse.NewKey[string]("document"), "finite document"); err != nil {
+	var in flow.Inputs
+	if err = flow.Seed(&in, flow.NewKey[string]("document"), "finite document"); err != nil {
 		panic(err)
 	}
 	task, err := distributed.NewTask(ctx, distributed.Identity{Namespace: "documents", RunID: "document-1"}, "summarize", "business/1", producer.Graph, in, producer.Codecs)

@@ -1,6 +1,6 @@
 # 错误处理
 
-本页用于决定 Run/Resume 失败后的操作。先识别可靠检查点错误，再检查具体原因；不能只根据错误文本或一个底层 sentinel 判断业务是否成功。
+本页用于决定 Run/Resume 失败后的操作。先识别可靠检查点错误，再检查具体原因；不能只根据错误文本或一个底层 sentinel 判断业务是否成功。下文用 `pulseerrors` 指代 `github.com/Luo-root/pulse/core/errors`。
 
 ## 错误分类
 
@@ -10,22 +10,22 @@
 | `durable.ErrBusy` | Acquire 时同一 RunID 已有活动会话 | 由宿主协调现有所有者；Acquire 不等待已占用运行释放，但连接容量与网络检测可能等待；不能删除锁文件解除占用 |
 | `durable.ErrNotFound` | Resume 加载时没有该 RunID 的记录 | 核对原存储与身份；仅在确认本次新 Run 的首次记录尚未建立时继续 Run，不自动回退 |
 | `durable.ErrConflict` | RunID 已存在，或根恢复身份、Version、定义、输入不一致；也用于注册或 CAS 冲突 | 核对原始契约与调用方式，不覆盖旧记录 |
-| `*pulse.CheckpointError` | Store、Codec、恢复协议或恢复回调的可靠操作失败 | 停止本次并处理原因；按下文记录前提选择 Run 或 Resume |
+| `*pulseerrors.CheckpointError` | Store、Codec、恢复协议或恢复回调的可靠操作失败 | 停止本次并处理原因；按下文记录前提选择 Run 或 Resume |
 | 宿主取消或到期 | 当前宿主 context 确实被取消或到期 | 换用有效的新 context，按下文记录前提选择 Run 或 Resume；保留原身份与兼容条件 |
-| 真实业务失败 | 节点或业务切面返回真实错误；恢复已确认 scope 失败时返回 `*pulse.CheckpointScopeFailure`（不保存原错误身份） | 消耗已有 Retry 预算；最终失败不会通过 Resume 获得新预算 |
+| 真实业务失败 | 节点或业务切面返回真实错误；恢复已确认 scope 失败时返回 `*pulseerrors.CheckpointScopeFailure`（不保存原错误身份） | 消耗已有 Retry 预算；最终失败不会通过 Resume 获得新预算 |
 
-一个 `CheckpointError` 的原因链仍可能匹配 `ErrConflict`、`context.Canceled` 或 `pulse.ErrSkipped`。例如 CAS 冲突发生在可靠保存边界时，它仍首先是可靠失败；不能降为普通参数冲突或正常跳过。根 Run/Resume 的正常身份冲突、记录不存在和占用保持原分类。
+一个 `CheckpointError` 的原因链仍可能匹配 `ErrConflict`、`context.Canceled` 或 `pulseerrors.ErrSkipped`。例如 CAS 冲突发生在可靠保存边界时，它仍首先是可靠失败；不能降为普通参数冲突或正常跳过。根 Run/Resume 的正常身份冲突、记录不存在和占用保持原分类。
 
 ## 用 errors.Is/As 检查
 
-不要依赖 `err == durable.ErrBusy` 或解析显示文本。下面是分类函数的局部声明，需要导入 `errors`、`pulse` 与 `durable`。返回标签用于宿主选择处理路径，不代替运行结果或 context 核对。
+不要依赖 `err == durable.ErrBusy` 或解析显示文本。下面是分类函数的局部声明，需要导入 `errors`、`pulseerrors` 与 `durable`。返回标签用于宿主选择处理路径，不代替运行结果或 context 核对。
 
 ```go
 func classify(err error) string {
 	if err == nil {
 		return "success"
 	}
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	if errors.As(err, &checkpoint) {
 		return "checkpoint failure"
 	}
@@ -71,7 +71,7 @@ Runtime 停止本次执行，不把 proposed record 当成自己的已确认内�
 
 正常 skip 表示没有值，是可以成功收尾的业务结果。可靠检查点失败表示无法安全确认或恢复运行，两者不能混用。
 
-当 Store、Codec 或恢复回调返回的原因链包含 `pulse.ErrSkipped`，外层 `CheckpointError` 仍保持失败语义。父 Retry 不能把可靠失败当作普通业务错误继续重试；外层业务切面即使吞掉内层返回错误，也不能使整个执行成功。不要自行用一个 `errors.Is(err, pulse.ErrSkipped)` 分支将这些错误降为 skip。
+当 Store、Codec 或恢复回调返回的原因链包含 `pulseerrors.ErrSkipped`，外层 `CheckpointError` 仍保持失败语义。父 Retry 不能把可靠失败当作普通业务错误继续重试；外层业务切面即使吞掉内层返回错误，也不能使整个执行成功。不要自行用一个 `errors.Is(err, pulseerrors.ErrSkipped)` 分支将这些错误降为 skip。
 
 失败执行读取出口时，`ReadOutput` 返回失败原因、零值和空状态。不能把这个零值当作正常缺失继续计算。正常 skipped 出口则返回零值、`skipped` 和 nil error。
 

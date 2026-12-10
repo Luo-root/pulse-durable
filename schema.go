@@ -8,19 +8,19 @@ import (
 	"reflect"
 	"sort"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type location struct{ graph, path string }
 
 type graphSchema struct {
-	nodes     map[string]pulse.CheckpointNode
+	nodes     map[string]flow.CheckpointNode
 	order     []string
-	inputs    map[string]pulse.CheckpointKey
-	outputs   map[string]pulse.CheckpointKey
+	inputs    map[string]flow.CheckpointKey
+	outputs   map[string]flow.CheckpointKey
 	producers map[string]string
 	children  map[string]location
-	binds     map[string][]pulse.BindShape
+	binds     map[string][]flow.BindShape
 }
 
 type definition struct {
@@ -46,7 +46,7 @@ type portFingerprint struct {
 	Input, Output bool
 }
 
-func inspectDefinition(g *pulse.Graph, codecs map[reflect.Type]codecEntry) (*definition, error) {
+func inspectDefinition(g *flow.Graph, codecs map[reflect.Type]codecEntry) (*definition, error) {
 	if g == nil {
 		return nil, fmt.Errorf("durable: graph is required")
 	}
@@ -55,17 +55,17 @@ func inspectDefinition(g *pulse.Graph, codecs map[reflect.Type]codecEntry) (*def
 	}
 	top := g.Topology()
 	d := &definition{root: location{top.Graph.ID, top.Graph.Path}, graphs: make(map[location]*graphSchema), codecs: codecs}
-	var walk func(*pulse.Topology)
-	walk = func(t *pulse.Topology) {
-		s := &graphSchema{nodes: make(map[string]pulse.CheckpointNode), inputs: make(map[string]pulse.CheckpointKey),
-			outputs: make(map[string]pulse.CheckpointKey), producers: make(map[string]string), children: make(map[string]location), binds: make(map[string][]pulse.BindShape)}
+	var walk func(*flow.Topology)
+	walk = func(t *flow.Topology) {
+		s := &graphSchema{nodes: make(map[string]flow.CheckpointNode), inputs: make(map[string]flow.CheckpointKey),
+			outputs: make(map[string]flow.CheckpointKey), producers: make(map[string]string), children: make(map[string]location), binds: make(map[string][]flow.BindShape)}
 		for _, n := range t.Nodes {
 			s.order = append(s.order, n.ID)
 			for _, k := range n.Provides {
 				s.producers[k.Name] = n.ID
 			}
 			if n.Sub != nil {
-				s.binds[n.ID] = append([]pulse.BindShape(nil), n.Binds...)
+				s.binds[n.ID] = append([]flow.BindShape(nil), n.Binds...)
 				s.children[n.ID] = location{n.Sub.Graph.ID, n.Sub.Graph.Path}
 				walk(n.Sub)
 			}
@@ -99,7 +99,7 @@ func inspectDefinition(g *pulse.Graph, codecs map[reflect.Type]codecEntry) (*def
 		if !ok || (!p.Input && !p.Output) {
 			return nil, fmt.Errorf("durable: invalid checkpoint port declaration")
 		}
-		keys, err := d.keyFingerprints([]pulse.CheckpointKey{p.Key})
+		keys, err := d.keyFingerprints([]flow.CheckpointKey{p.Key})
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +117,7 @@ func inspectDefinition(g *pulse.Graph, codecs map[reflect.Type]codecEntry) (*def
 		}
 	}
 	data, err := json.Marshal(struct {
-		Topology *pulse.Topology
+		Topology *flow.Topology
 		Nodes    []nodeFingerprint
 		Ports    []portFingerprint
 	}{top, nodes, ports})
@@ -128,7 +128,7 @@ func inspectDefinition(g *pulse.Graph, codecs map[reflect.Type]codecEntry) (*def
 	return d, nil
 }
 
-func (d *definition) keyFingerprints(keys []pulse.CheckpointKey) ([]keyFingerprint, error) {
+func (d *definition) keyFingerprints(keys []flow.CheckpointKey) ([]keyFingerprint, error) {
 	out := make([]keyFingerprint, 0, len(keys))
 	for _, k := range keys {
 		c, err := d.codec(k)
@@ -140,7 +140,7 @@ func (d *definition) keyFingerprints(keys []pulse.CheckpointKey) ([]keyFingerpri
 	return out, nil
 }
 
-func (d *definition) codec(k pulse.CheckpointKey) (codecEntry, error) {
+func (d *definition) codec(k flow.CheckpointKey) (codecEntry, error) {
 	typ := k.Type
 	if k.Element != nil {
 		typ = k.Element
@@ -155,7 +155,7 @@ func (d *definition) codec(k pulse.CheckpointKey) (codecEntry, error) {
 	return c, nil
 }
 
-func (d *definition) encodeOutputs(outputs []pulse.CheckpointOutput) ([]ValueRecord, error) {
+func (d *definition) encodeOutputs(outputs []flow.CheckpointOutput) ([]ValueRecord, error) {
 	out := make([]ValueRecord, 0, len(outputs))
 	seen := make(map[string]bool, len(outputs))
 	for _, o := range outputs {
@@ -169,7 +169,7 @@ func (d *definition) encodeOutputs(outputs []pulse.CheckpointOutput) ([]ValueRec
 		}
 		v := ValueRecord{Name: o.Key.Name, TypeID: c.id, Version: c.version, State: string(o.State)}
 		switch o.State {
-		case pulse.SlotStateReady:
+		case flow.SlotStateReady:
 			if o.Key.Element != nil {
 				if o.Value != nil || o.Stream == nil {
 					return nil, fmt.Errorf("durable: stream output requires only a descriptor")
@@ -189,7 +189,7 @@ func (d *definition) encodeOutputs(outputs []pulse.CheckpointOutput) ([]ValueRec
 				}
 				v.Digest = digest(v.Data)
 			}
-		case pulse.SlotStateSkipped:
+		case flow.SlotStateSkipped:
 			if o.Value != nil || o.Stream != nil {
 				return nil, fmt.Errorf("durable: skipped output contains a value")
 			}
@@ -202,7 +202,7 @@ func (d *definition) encodeOutputs(outputs []pulse.CheckpointOutput) ([]ValueRec
 	return out, nil
 }
 
-func (d *definition) inputsFingerprint(loc location, inputs []pulse.CheckpointOutput) (string, error) {
+func (d *definition) inputsFingerprint(loc location, inputs []flow.CheckpointOutput) (string, error) {
 	s, ok := d.graphs[loc]
 	if !ok {
 		return "", fmt.Errorf("durable: unknown input scope")
@@ -224,54 +224,54 @@ func (d *definition) inputsFingerprint(loc location, inputs []pulse.CheckpointOu
 	return digest(data), nil
 }
 
-func (d *definition) decodeNode(loc location, node NodeRecord) (pulse.NodeCheckpoint, error) {
+func (d *definition) decodeNode(loc location, node NodeRecord) (flow.NodeCheckpoint, error) {
 	s, ok := d.graphs[loc]
 	if !ok {
-		return pulse.NodeCheckpoint{}, fmt.Errorf("durable: unknown record scope")
+		return flow.NodeCheckpoint{}, fmt.Errorf("durable: unknown record scope")
 	}
 	n, ok := s.nodes[node.NodeID]
-	if !ok || (node.Reason != string(pulse.NodeCompleted) && node.Reason != string(pulse.NodeSkipped)) || len(node.Outputs) != len(n.Provides) {
-		return pulse.NodeCheckpoint{}, fmt.Errorf("durable: invalid complete node record")
+	if !ok || (node.Reason != string(flow.NodeCompleted) && node.Reason != string(flow.NodeSkipped)) || len(node.Outputs) != len(n.Provides) {
+		return flow.NodeCheckpoint{}, fmt.Errorf("durable: invalid complete node record")
 	}
-	keys := make(map[string]pulse.CheckpointKey, len(n.Provides))
+	keys := make(map[string]flow.CheckpointKey, len(n.Provides))
 	for _, k := range n.Provides {
 		keys[k.Name] = k
 	}
-	out := pulse.NodeCheckpoint{NodeID: node.NodeID, Reason: pulse.NodeFinishReason(node.Reason)}
+	out := flow.NodeCheckpoint{NodeID: node.NodeID, Reason: flow.NodeFinishReason(node.Reason)}
 	for _, v := range node.Outputs {
 		k, ok := keys[v.Name]
 		if !ok {
-			return pulse.NodeCheckpoint{}, fmt.Errorf("durable: unknown or duplicate output record")
+			return flow.NodeCheckpoint{}, fmt.Errorf("durable: unknown or duplicate output record")
 		}
 		delete(keys, v.Name)
 		c, err := d.codec(k)
 		if err != nil {
-			return pulse.NodeCheckpoint{}, err
+			return flow.NodeCheckpoint{}, err
 		}
 		if v.TypeID != c.id || v.Version != c.version {
-			return pulse.NodeCheckpoint{}, fmt.Errorf("durable: output codec mismatch")
+			return flow.NodeCheckpoint{}, fmt.Errorf("durable: output codec mismatch")
 		}
-		o := pulse.CheckpointOutput{Key: k, State: pulse.SlotState(v.State)}
+		o := flow.CheckpointOutput{Key: k, State: flow.SlotState(v.State)}
 		switch o.State {
-		case pulse.SlotStateReady:
+		case flow.SlotStateReady:
 			o, err = d.decodeValue(k, v)
 			if err != nil {
-				return pulse.NodeCheckpoint{}, err
+				return flow.NodeCheckpoint{}, err
 			}
-			if o.Stream != nil && o.Stream.Terminal != pulse.StreamCompleted && o.Stream.Terminal != pulse.StreamStopped {
+			if o.Stream != nil && o.Stream.Terminal != flow.StreamCompleted && o.Stream.Terminal != flow.StreamStopped {
 				// Sub 保存的是实时别名；挂载点完成不承诺实际来源已经结束。
 				// 真正写端仍必须随自己的完整节点提交成功终态。
 				_, mount := s.children[node.NodeID]
 				if !mount || o.Stream.Terminal != "" {
-					return pulse.NodeCheckpoint{}, fmt.Errorf("durable: complete node references unfinished stream")
+					return flow.NodeCheckpoint{}, fmt.Errorf("durable: complete node references unfinished stream")
 				}
 			}
-		case pulse.SlotStateSkipped:
+		case flow.SlotStateSkipped:
 			if len(v.Data) != 0 || v.Digest != "" || v.Stream != nil {
-				return pulse.NodeCheckpoint{}, fmt.Errorf("durable: skipped record contains encoded data")
+				return flow.NodeCheckpoint{}, fmt.Errorf("durable: skipped record contains encoded data")
 			}
 		default:
-			return pulse.NodeCheckpoint{}, fmt.Errorf("durable: invalid output record state")
+			return flow.NodeCheckpoint{}, fmt.Errorf("durable: invalid output record state")
 		}
 		out.Outputs = append(out.Outputs, o)
 	}

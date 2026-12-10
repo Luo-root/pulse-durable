@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestRegistryRejectionUsesAllowedReason(t *testing.T) {
 	for _, kind := range []string{"invalid_payload", "incompatible", "invalid_task"} {
 		t.Run(kind, func(t *testing.T) {
-			w, f := fixture(t, func(*pulse.RunCtx) error { t.Error("rejected task executed business"); return nil })
+			w, f := fixture(t, func(*flow.RunCtx) error { t.Error("rejected task executed business"); return nil })
 			token := d.Token{Identity: f.task.Identity(), Worker: w.identity, LeaseID: "0123456789abcdef0123456789abcdef", Epoch: 1}
 			switch kind {
 			case "invalid_payload":
@@ -23,12 +23,12 @@ func TestRegistryRejectionUsesAllowedReason(t *testing.T) {
 					if fail {
 						return d.Assembly{}, errors.New("assembly failed")
 					}
-					g, err := pulse.New("work", "test")
+					g, err := flow.New("work", "test")
 					if err != nil {
 						return d.Assembly{}, err
 					}
-					err = g.Add(pulse.NewNode("node", "", nil, nil, func(*pulse.RunCtx) error { t.Error("business ran"); return nil }))
-					return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, err
+					err = g.Add(flow.NewNode("node", "", nil, nil, func(*flow.RunCtx) error { t.Error("business ran"); return nil }))
+					return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, err
 				}
 				reg := &d.Registry{}
 				if _, err := reg.Register("task", "v1", factory); err != nil {
@@ -81,7 +81,7 @@ func TestLoadRejectionClassification(t *testing.T) {
 		{"transport", errors.New("load unavailable"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, f := fixture(t, func(*pulse.RunCtx) error { t.Error("rejected load executed business"); return nil })
+			w, f := fixture(t, func(*flow.RunCtx) error { t.Error("rejected load executed business"); return nil })
 			w.cfg.Coordinator = rejectedLoadCoordinator{Coordinator: f, err: tc.err}
 			token := d.Token{Identity: f.task.Identity(), Worker: w.identity, LeaseID: "0123456789abcdef0123456789abcdef", Epoch: 1}
 			w.reserve()
@@ -104,7 +104,7 @@ func TestLoadRejectionClassification(t *testing.T) {
 }
 
 func TestFakeBlockRejectsUnknownReason(t *testing.T) {
-	_, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	_, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	if err := f.Block(context.Background(), d.Token{}, "rejected", d.Mutation{}); !errors.Is(err, d.ErrInvalid) {
 		t.Fatal("fake accepted SQL-invalid reason")
 	}

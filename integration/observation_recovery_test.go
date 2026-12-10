@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -108,21 +108,21 @@ func TestRetryObservationAcrossProcessExit(t *testing.T) {
 		var attempts []observationLogRecord
 		for _, record := range records {
 			if observationAttr[string](t, record, durable.AttrRunID) != observationRunID || record.HostID != "host-"+role || record.TraceID != "trace-"+role ||
-				observationAttr[string](t, record, pulse.AttrExecution) == "" {
+				observationAttr[string](t, record, flow.AttrExecution) == "" {
 				t.Fatalf("lost stable or process attribution: %+v", record)
 			}
 			if record.Event != observe.EventAspect {
 				continue
 			}
-			phase := observationAttr[string](t, record, pulse.AttrAspectPhase)
+			phase := observationAttr[string](t, record, flow.AttrAspectPhase)
 			phases = append(phases, phase)
-			if observationAttr[int64](t, record, pulse.AttrBoundary) != 1 || observationAttr[int64](t, record, pulse.AttrAttemptLimit) != 3 {
+			if observationAttr[int64](t, record, flow.AttrBoundary) != 1 || observationAttr[int64](t, record, flow.AttrAttemptLimit) != 3 {
 				t.Fatalf("wrong boundary/budget: %+v", record)
 			}
-			if phase == string(pulse.AspectAttemptStarted) {
+			if phase == string(flow.AspectAttemptStarted) {
 				attempts = append(attempts, record)
 			}
-			if phase == string(pulse.AspectAttemptFinished) && role == "run" && (record.Status != "failed" || string(record.Err) == "null") {
+			if phase == string(flow.AspectAttemptFinished) && role == "run" && (record.Status != "failed" || string(record.Err) == "null") {
 				t.Fatalf("failure was not observed: %+v", record)
 			}
 		}
@@ -130,14 +130,14 @@ func TestRetryObservationAcrossProcessExit(t *testing.T) {
 		switch role {
 		case "run":
 			want = []string{"started", "attempt_started", "attempt_finished", "retry", "attempt_started"}
-			if len(attempts) != 2 || observationAttr[int64](t, attempts[0], pulse.AttrAttempt) != 1 ||
-				observationAttr[string](t, attempts[0], pulse.AttrAttemptOrigin) != "new" ||
-				observationAttr[string](t, attempts[0], pulse.AttrAttemptScope) != firstScope {
+			if len(attempts) != 2 || observationAttr[int64](t, attempts[0], flow.AttrAttempt) != 1 ||
+				observationAttr[string](t, attempts[0], flow.AttrAttemptOrigin) != "new" ||
+				observationAttr[string](t, attempts[0], flow.AttrAttemptScope) != firstScope {
 				t.Fatalf("first attempt=%+v", attempts)
 			}
 		case "resume":
 			want = []string{"started", "attempt_started", "attempt_finished", "finished"}
-			if len(attempts) != 1 || observationAttr[string](t, attempts[0], pulse.AttrAttemptOrigin) != "resumed" {
+			if len(attempts) != 1 || observationAttr[string](t, attempts[0], flow.AttrAttemptOrigin) != "resumed" {
 				t.Fatalf("active recovery must report resumed, without a new retry: %+v", attempts)
 			}
 		case "restored":
@@ -150,11 +150,11 @@ func TestRetryObservationAcrossProcessExit(t *testing.T) {
 		}
 		if len(attempts) > 0 {
 			last := attempts[len(attempts)-1]
-			if observationAttr[int64](t, last, pulse.AttrAttempt) != 2 || observationAttr[string](t, last, pulse.AttrAttemptScope) != activeScope ||
-				observationAttr[string](t, last, pulse.AttrParentScope) != parentScope {
+			if observationAttr[int64](t, last, flow.AttrAttempt) != 2 || observationAttr[string](t, last, flow.AttrAttemptScope) != activeScope ||
+				observationAttr[string](t, last, flow.AttrParentScope) != parentScope {
 				t.Fatalf("%s cursor disagrees with filestore: %+v", role, last)
 			}
-			if role == "run" && observationAttr[string](t, last, pulse.AttrAttemptOrigin) != "new" {
+			if role == "run" && observationAttr[string](t, last, flow.AttrAttemptOrigin) != "new" {
 				t.Fatal("fresh second attempt was not reported as new")
 			}
 		}
@@ -229,8 +229,8 @@ func (s *observationFileSink) Write(record observe.Record) {
 	if s.err == nil {
 		s.err = s.file.Sync()
 	}
-	phase, _ := observe.Get[string](record.Attrs, pulse.AttrAspectPhase)
-	attempt, _ := observe.Get[int64](record.Attrs, pulse.AttrAttempt)
+	phase, _ := observe.Get[string](record.Attrs, flow.AttrAspectPhase)
+	attempt, _ := observe.Get[int64](record.Attrs, flow.AttrAttempt)
 	if s.err == nil && record.Event == observe.EventAspect && phase == "attempt_started" && attempt == 2 {
 		s.loggedTwo = true
 	}
@@ -249,11 +249,11 @@ func TestRetryObservationProcess(t *testing.T) {
 	sink := &observationFileSink{file: file}
 	observer, err := observe.NewRecordObserver(observe.ObserveConfig{Sink: sink, HostID: "host-" + role, TraceID: "trace-" + role})
 	approvalOK(t, err)
-	g, err := pulse.New("observation-process", "真实退出后的切面归因")
+	g, err := flow.New("observation-process", "真实退出后的切面归因")
 	approvalOK(t, err)
-	output := pulse.NewKey[int]("output")
-	approvalOK(t, g.DeclareOutput(pulse.NewPort(output)))
-	approvalOK(t, g.Add(pulse.NewNode("work", "第一次失败、第二次中断", nil, pulse.Provides(output), func(rc *pulse.RunCtx) error {
+	output := flow.NewKey[int]("output")
+	approvalOK(t, g.DeclareOutput(flow.NewPort(output)))
+	approvalOK(t, g.Add(flow.NewNode("work", "第一次失败、第二次中断", nil, flow.Provides(output), func(rc *flow.RunCtx) error {
 		calls := logCall(dir, "observed-body")
 		if role == "run" && calls == 1 {
 			return errors.New("first attempt failed")
@@ -270,14 +270,14 @@ func TestRetryObservationProcess(t *testing.T) {
 		if role != "resume" || calls != 3 {
 			return fmt.Errorf("unexpected body entry: role=%s calls=%d", role, calls)
 		}
-		return pulse.Set(rc, output, 42)
-	}, pulse.Retry(3, 0))))
+		return flow.Set(rc, output, 42)
+	}, flow.Retry(3, 0))))
 	store, err := filestore.New(filepath.Join(dir, "checkpoints"))
 	approvalOK(t, err)
 	runtime, err := durable.New(store, durable.NewCodecs())
 	approvalOK(t, err)
 	restored := 0
-	opts := durable.RunOptions{RunID: observationRunID, Version: "observation/1", ExecOptions: []pulse.ExecOption{pulse.WithExecObserver(observer)},
+	opts := durable.RunOptions{RunID: observationRunID, Version: "observation/1", ExecOptions: []flow.ExecOption{flow.WithExecObserver(observer)},
 		OnEvent: func(event durable.Event) error {
 			if event.RunID != observationRunID || event.Kind != durable.EventRestored {
 				return errors.New("unexpected recovery attribution")
@@ -285,16 +285,16 @@ func TestRetryObservationProcess(t *testing.T) {
 			restored++
 			return nil
 		}}
-	var execution *pulse.Execution
+	var execution *flow.Execution
 	if role == "run" {
-		execution, err = runtime.Run(ctx, g, pulse.Inputs{}, opts)
+		execution, err = runtime.Run(ctx, g, flow.Inputs{}, opts)
 	} else {
-		execution, err = runtime.Resume(ctx, g, pulse.Inputs{}, opts)
+		execution, err = runtime.Resume(ctx, g, flow.Inputs{}, opts)
 	}
 	approvalOK(t, err)
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	approvalOK(t, err)
-	if value != 42 || state != pulse.SlotStateReady || (role == "restored" && restored != 1) || (role == "resume" && restored != 0) {
+	if value != 42 || state != flow.SlotStateReady || (role == "restored" && restored != 1) || (role == "resume" && restored != 0) {
 		t.Fatalf("result=%d/%s restored=%d", value, state, restored)
 	}
 	sink.mu.Lock()

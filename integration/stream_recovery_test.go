@@ -17,9 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestStreamRecoveryAcrossProcessExit(t *testing.T) {
@@ -241,7 +242,7 @@ func TestConfirmedManagedValuesAcrossProcessExit(t *testing.T) {
 					record.Attempts[source] = attempt
 					delete(scope.Nodes, "source")
 					for key, stream := range record.Streams {
-						stream.Stream.Terminal = string(pulse.StreamFailed)
+						stream.Stream.Terminal = string(flow.StreamFailed)
 						record.Streams[key] = stream
 					}
 				}
@@ -272,23 +273,23 @@ func TestConfirmedManagedValuesAcrossProcessExit(t *testing.T) {
 
 func confirmedManagedValuesProcess(t *testing.T, store durable.Store, dir, scenario, phase string) {
 	t.Helper()
-	g, err := pulse.New("confirmed-values", "")
+	g, err := flow.New("confirmed-values", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, result := pulse.NewKey[pulse.Stream[int]]("input"), pulse.NewKey[int]("result")
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	input, result := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[int]("result")
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.ProduceStream(g, "source", "", input, func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	if err := flow.ProduceStream(g, "source", "", input, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		logCall(dir, "source")
 		return writer.Send(42)
-	}, pulse.WithBuffer(1), pulse.WithStreamSource("one-value", true)); err != nil {
+	}, flow.WithBuffer(1), flow.WithStreamSource("one-value", true)); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("processor", "", pulse.Requires(input), pulse.Provides(result), func(rc *pulse.RunCtx) error {
+	if err := g.Add(flow.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
 		logCall(dir, "processor")
-		stream, err := pulse.Get(rc, input)
+		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
 		}
@@ -300,7 +301,7 @@ func confirmedManagedValuesProcess(t *testing.T, store durable.Store, dir, scena
 			if err != nil {
 				return err
 			}
-			if err := pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error { return pulse.Set(rc, result, value) }); err != nil {
+			if err := flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, value int) error { return flow.Set(rc, result, value) }); err != nil {
 				return err
 			}
 		}
@@ -316,33 +317,33 @@ func confirmedManagedValuesProcess(t *testing.T, store durable.Store, dir, scena
 	defer cancel()
 	opts := durable.RunOptions{RunID: "stream-run", Version: "confirmed-values/1"}
 	if phase == "run" {
-		if _, err := rt.Run(ctx, g, pulse.Inputs{}, opts); err != nil {
+		if _, err := rt.Run(ctx, g, flow.Inputs{}, opts); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
 	opts.OnEvent = func(durable.Event) error { events.Add(1); return nil }
-	opts.BeforeStart = func(*pulse.Execution) error { beforeStarts.Add(1); return nil }
-	opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{GraphStarted: func(pulse.Site) { starts.Add(1) }})}
-	e, err := rt.Resume(ctx, g, pulse.Inputs{}, opts)
+	opts.BeforeStart = func(*flow.Execution) error { beforeStarts.Add(1); return nil }
+	opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{GraphStarted: func(flow.Site) { starts.Add(1) }})}
+	e, err := rt.Resume(ctx, g, flow.Inputs{}, opts)
 	if scenario == "confirmed-values-healthy" {
 		if err != nil {
 			t.Fatal(err)
 		}
-		value, state, err := pulse.ReadOutput(e, result)
-		if err != nil || value != 42 || state != pulse.SlotStateReady || events.Load() != 2 || beforeStarts.Load() != 1 || starts.Load() != 1 {
+		value, state, err := flow.ReadOutput(e, result)
+		if err != nil || value != 42 || state != flow.SlotStateReady || events.Load() != 2 || beforeStarts.Load() != 1 || starts.Load() != 1 {
 			t.Fatalf("healthy control: value=%d state=%s events=%d BeforeStart=%d Start=%d err=%v", value, state, events.Load(), beforeStarts.Load(), starts.Load(), err)
 		}
 		return
 	}
 	if scenario == "confirmed-values-reconcile-control" {
-		var scopeFailure *pulse.CheckpointScopeFailure
+		var scopeFailure *pulseerrors.CheckpointScopeFailure
 		if !errors.As(err, &scopeFailure) || saves.Load() != 1 || events.Load()+beforeStarts.Load()+starts.Load() != 0 {
 			t.Fatalf("legacy control: err=%v saves=%d events=%d BeforeStart=%d Start=%d", err, saves.Load(), events.Load(), beforeStarts.Load(), starts.Load())
 		}
 		return
 	}
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	if !errors.As(err, &checkpoint) || checkpoint.Operation != "validate restore" || saves.Load()+events.Load()+beforeStarts.Load()+starts.Load() != 0 {
 		t.Fatalf("conflict reached reconcile/events/BeforeStart/Start/Save: err=%v saves=%d events=%d BeforeStart=%d Start=%d", err, saves.Load(), events.Load(), beforeStarts.Load(), starts.Load())
 	}
@@ -525,17 +526,17 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	child, err := pulse.New("restored-child", "")
+	child, err := flow.New("restored-child", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inside, outside := pulse.NewKey[pulse.Stream[int]]("inside"), pulse.NewKey[pulse.Stream[int]]("outside")
-	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
+	inside, outside := flow.NewKey[flow.Stream[int]]("inside"), flow.NewKey[flow.Stream[int]]("outside")
+	if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
 		t.Fatal(err)
 	}
 	beforeWrite := strings.HasSuffix(scenario, "-before-write")
 	sendReady, sourceFinished := make(chan struct{}), make(chan struct{})
-	if err := pulse.ProduceStream(child, "source", "confirmed tail", inside, func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	if err := flow.ProduceStream(child, "source", "confirmed tail", inside, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		select {
 		case <-sendReady:
 		case <-ctx.Done():
@@ -543,11 +544,11 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 		}
 		logCall(dir, "source")
 		return writer.SendAt(7, 7)
-	}, pulse.WithBuffer(1), pulse.WithStreamSource("nested/7", true)); err != nil {
+	}, flow.WithBuffer(1), flow.WithStreamSource("nested/7", true)); err != nil {
 		t.Fatal(err)
 	}
 	canceled := phase == "seed" || (phase == "resume" && scenario != "healthy")
-	if err := child.Add(pulse.NewNode("hold", "keep mount active", nil, nil, func(rc *pulse.RunCtx) error {
+	if err := child.Add(flow.NewNode("hold", "keep mount active", nil, nil, func(rc *flow.RunCtx) error {
 		// 先确认 hold，避免写前取消时 OpenAttempt 与共享 Open 争用记录锁。
 		if beforeWrite && phase == "seed" {
 			return nil
@@ -568,14 +569,14 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	})); err != nil {
 		t.Fatal(err)
 	}
-	root, err := pulse.New("restored-root", "")
+	root, err := flow.New("restored-root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := root.DeclareOutput(pulse.NewPort(outside)); err != nil {
+	if err := root.DeclareOutput(flow.NewPort(outside)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Sub(root, "mount", "live child", []pulse.SubBind{pulse.Out(inside, outside)}, child); err != nil {
+	if err := flow.Sub(root, "mount", "live child", []flow.SubBind{flow.Out(inside, outside)}, child); err != nil {
 		t.Fatal(err)
 	}
 	// 已提交场景先完成 FileStore Apply，再暂停向 Open 返回确认。
@@ -595,22 +596,22 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 		t.Fatal(err)
 	}
 	type finish struct {
-		reason pulse.NodeFinishReason
+		reason flow.NodeFinishReason
 		err    error
 	}
 	sourceEvents, graphEvents := make(chan finish, 1), make(chan finish, 1)
-	childStarted := make(chan *pulse.Execution, 1)
+	childStarted := make(chan *flow.Execution, 1)
 	reader := make(chan error, 1)
-	var execution *pulse.Execution
-	var sub *pulse.StreamSubscription[int]
-	opts := durable.RunOptions{RunID: "stream-run", Version: "nested-restore/1", BeforeStart: func(e *pulse.Execution) error {
+	var execution *flow.Execution
+	var sub *flow.StreamSubscription[int]
+	opts := durable.RunOptions{RunID: "stream-run", Version: "nested-restore/1", BeforeStart: func(e *flow.Execution) error {
 		execution = e
 		var err error
-		sub, err = pulse.SubscribeStream(e, outside)
+		sub, err = flow.SubscribeStream(e, outside)
 		return err
 	}}
-	opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{
-		GraphStarted: func(site pulse.Site) {
+	opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{
+		GraphStarted: func(site flow.Site) {
 			if site.Path == "mount" {
 				childStarted <- execution.Snapshot().Nodes[0].Child
 			}
@@ -643,8 +644,8 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 				}()
 			}
 		},
-		Finished: func(site pulse.Site, node string, reason pulse.NodeFinishReason, err error) {
-			if beforeWrite && phase == "seed" && site.Path == "mount" && node == "hold" && reason == pulse.NodeCompleted && err == nil {
+		Finished: func(site flow.Site, node string, reason flow.NodeFinishReason, err error) {
+			if beforeWrite && phase == "seed" && site.Path == "mount" && node == "hold" && reason == flow.NodeCompleted && err == nil {
 				close(sendReady)
 			}
 			if site.Path == "mount" && node == "source" {
@@ -655,29 +656,29 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 				}
 			}
 		},
-		GraphFinished: func(site pulse.Site, reason pulse.NodeFinishReason, err error) {
+		GraphFinished: func(site flow.Site, reason flow.NodeFinishReason, err error) {
 			if site.Path == "" {
 				graphEvents <- finish{reason, err}
 			}
 		},
 	})}
 	if phase == "seed" {
-		if _, err := rt.Run(ctx, root, pulse.Inputs{}, opts); !errors.Is(err, context.Canceled) {
+		if _, err := rt.Run(ctx, root, flow.Inputs{}, opts); !errors.Is(err, context.Canceled) {
 			t.Fatalf("seed must interrupt active mount: %v", err)
 		}
 		return
 	}
 	result := make(chan error, 1)
-	go func() { _, err := rt.Resume(ctx, root, pulse.Inputs{}, opts); result <- err }()
+	go func() { _, err := rt.Resume(ctx, root, flow.Inputs{}, opts); result <- err }()
 	if phase == "recover" {
 		if err := sharedRestoreAwait(t, ctx, result); err != nil {
-			var scopeFailure *pulse.CheckpointScopeFailure
+			var scopeFailure *pulseerrors.CheckpointScopeFailure
 			t.Fatalf("third-process Resume: scope_failure=%t err=%v", errors.As(err, &scopeFailure), err)
 		}
 		if err := sharedRestoreAwait(t, ctx, reader); err != nil {
 			t.Fatal(err)
 		}
-		if execution.Snapshot().Graph.Status != pulse.GraphStatusCompleted {
+		if execution.Snapshot().Graph.Status != flow.GraphStatusCompleted {
 			t.Fatal("third process did not complete")
 		}
 		return
@@ -698,7 +699,7 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 			execution.Cancel()
 		}
 		source := sharedRestoreAwait(t, ctx, sourceEvents)
-		if source.reason != pulse.NodeCanceled || !errors.Is(source.err, context.Canceled) {
+		if source.reason != flow.NodeCanceled || !errors.Is(source.err, context.Canceled) {
 			t.Errorf("restored source cancellation: reason=%s err=%v", source.reason, source.err)
 		}
 		if beforeWrite {
@@ -722,18 +723,18 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	final := sharedRestoreAwait(t, ctx, waited)
 	graph := sharedRestoreAwait(t, ctx, graphEvents)
 	snapshot := execution.Snapshot()
-	wantStatus, wantReason := pulse.GraphStatusCompleted, pulse.NodeCompleted
+	wantStatus, wantReason := flow.GraphStatusCompleted, flow.NodeCompleted
 	wantSaved := true
 	if beforeWrite {
-		wantStatus, wantReason = pulse.GraphStatusFailed, pulse.NodeFailed
+		wantStatus, wantReason = flow.GraphStatusFailed, flow.NodeFailed
 		wantSaved = false
-		var checkpoint, runtimeCheckpoint *pulse.CheckpointError
+		var checkpoint, runtimeCheckpoint *pulseerrors.CheckpointError
 		if !errors.As(final, &checkpoint) || checkpoint.Operation != "open stream" || !errors.Is(checkpoint, context.Canceled) || !errors.As(runErr, &runtimeCheckpoint) || runtimeCheckpoint != checkpoint {
 			t.Errorf("canceled Open: Wait=%v, Resume=%v, want the same open stream CheckpointError wrapping context.Canceled", final, runErr)
 		}
 	} else if canceled {
-		wantStatus, wantReason = pulse.GraphStatusCanceled, pulse.NodeCanceled
-		var checkpoint *pulse.CheckpointError
+		wantStatus, wantReason = flow.GraphStatusCanceled, flow.NodeCanceled
+		var checkpoint *pulseerrors.CheckpointError
 		if !errors.Is(runErr, context.Canceled) || errors.As(runErr, &checkpoint) {
 			t.Errorf("cancel-only result=%v checkpoint=%t", runErr, checkpoint != nil)
 		}
@@ -744,7 +745,7 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 		if err := sharedRestoreAwait(t, ctx, reader); err != nil {
 			t.Error(err)
 		}
-		if source := sharedRestoreAwait(t, ctx, sourceEvents); source.reason != pulse.NodeCompleted || source.err != nil {
+		if source := sharedRestoreAwait(t, ctx, sourceEvents); source.reason != flow.NodeCompleted || source.err != nil {
 			t.Errorf("healthy restored source: reason=%s err=%v", source.reason, source.err)
 		}
 	}
@@ -872,29 +873,29 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := pulse.New("fork-wait-"+node, "")
+	g, err := flow.New("fork-wait-"+node, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := pulse.NewKey[pulse.Stream[int]]("output")
-	forks := make(chan *pulse.RunCtx, 1)
+	key := flow.NewKey[flow.Stream[int]]("output")
+	forks := make(chan *flow.RunCtx, 1)
 	type bodyResult struct {
 		ownerHealthy, executionHealthy bool
 		err                            error
 	}
 	type finish struct {
-		reason pulse.NodeFinishReason
+		reason flow.NodeFinishReason
 		err    error
 	}
 	bodies, finished, graphFinished := make(chan bodyResult, 1), make(chan finish, 1), make(chan finish, 1)
 	ownerEntered := make(chan struct{})
-	var execution *pulse.Execution
-	body := func(rc *pulse.RunCtx) error {
+	var execution *flow.Execution
+	body := func(rc *flow.RunCtx) error {
 		logCall(dir, node)
-		var input pulse.Stream[int]
+		var input flow.Stream[int]
 		if receive {
 			var err error
-			input, err = pulse.Get(rc, key)
+			input, err = flow.Get(rc, key)
 			if err != nil {
 				return err
 			}
@@ -909,7 +910,7 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 		forks <- fork
 		var err error
 		if receive {
-			var delivery pulse.Delivery[int]
+			var delivery flow.Delivery[int]
 			delivery, err = input.Receive(fork)
 			if err == nil {
 				if delivery.Value != 7 || delivery.Sequence != 1 {
@@ -923,21 +924,21 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 				}
 			}
 		} else {
-			_, err = pulse.OpenStream(fork, key, pulse.WithBuffer(1), pulse.WithStreamSource("fork-wait/source", true))
+			_, err = flow.OpenStream(fork, key, flow.WithBuffer(1), flow.WithStreamSource("fork-wait/source", true))
 		}
 		bodies <- bodyResult{rc.Context().Err() == nil, execution.Context().Err() == nil, err}
 		return err
 	}
 	if receive {
-		child, err := pulse.New("fork-wait-source", "")
+		child, err := flow.New("fork-wait-source", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		inside := pulse.NewKey[pulse.Stream[int]]("inside")
-		if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
+		inside := flow.NewKey[flow.Stream[int]]("inside")
+		if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
 			t.Fatal(err)
 		}
-		if err := pulse.ProduceStream(child, "source", "confirmed tail", inside, func(rc *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+		if err := flow.ProduceStream(child, "source", "confirmed tail", inside, func(rc *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 			logCall(dir, "source")
 			select {
 			case <-ownerEntered:
@@ -945,39 +946,39 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 				return rc.Context().Err()
 			}
 			return writer.SendAt(7, 7)
-		}, pulse.WithBuffer(1), pulse.WithStreamSource("fork-wait/source", true)); err != nil {
+		}, flow.WithBuffer(1), flow.WithStreamSource("fork-wait/source", true)); err != nil {
 			t.Fatal(err)
 		}
-		if err := pulse.Sub(g, "mount", "", []pulse.SubBind{pulse.Out(inside, key)}, child); err != nil {
+		if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(inside, key)}, child); err != nil {
 			t.Fatal(err)
 		}
-		err = g.Add(pulse.NewNode(node, "return only the local Fork error", pulse.Requires(key), nil, body))
+		err = g.Add(flow.NewNode(node, "return only the local Fork error", flow.Requires(key), nil, body))
 	} else {
-		if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
+		if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
 			t.Fatal(err)
 		}
-		err = g.Add(pulse.NewNode(node, "return only the local Fork error", nil, pulse.Provides(key), body))
+		err = g.Add(flow.NewNode(node, "return only the local Fork error", nil, flow.Provides(key), body))
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sub *pulse.StreamSubscription[int]
+	var sub *flow.StreamSubscription[int]
 	reader := make(chan error, 1)
-	started := make(chan *pulse.Execution, 1)
-	opts := durable.RunOptions{RunID: "stream-run", Version: "fork-wait/1", OnEvent: func(durable.Event) error { restored.Add(1); return nil }, BeforeStart: func(e *pulse.Execution) error {
+	started := make(chan *flow.Execution, 1)
+	opts := durable.RunOptions{RunID: "stream-run", Version: "fork-wait/1", OnEvent: func(durable.Event) error { restored.Add(1); return nil }, BeforeStart: func(e *flow.Execution) error {
 		beforeStarts.Add(1)
 		execution = e
 		if !receive {
 			var err error
-			sub, err = pulse.SubscribeStream(e, key)
+			sub, err = flow.SubscribeStream(e, key)
 			if err != nil {
 				return err
 			}
 		}
 		started <- e
 		return nil
-	}, ExecOptions: []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{
-		GraphStarted: func(site pulse.Site) {
+	}, ExecOptions: []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{
+		GraphStarted: func(site flow.Site) {
 			starts.Add(1)
 			if site.Path == "mount" && injected {
 				// Out 已绑定，因此父消费者可以进入 Receive。
@@ -989,7 +990,7 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 				go func() { _, err := sub.Receive(ctx); reader <- err }()
 			}
 		},
-		Finished: func(site pulse.Site, id string, reason pulse.NodeFinishReason, err error) {
+		Finished: func(site flow.Site, id string, reason flow.NodeFinishReason, err error) {
 			if phase == "seed" && site.Path == "mount" && id == "source" {
 				execution.Cancel()
 			}
@@ -997,14 +998,14 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 				finished <- finish{reason, err}
 			}
 		},
-		GraphFinished: func(site pulse.Site, reason pulse.NodeFinishReason, err error) {
+		GraphFinished: func(site flow.Site, reason flow.NodeFinishReason, err error) {
 			if site.Path == "" {
 				graphFinished <- finish{reason, err}
 			}
 		},
 	})}}
 	if phase == "seed" {
-		if _, err := rt.Run(ctx, g, pulse.Inputs{}, opts); !errors.Is(err, context.Canceled) {
+		if _, err := rt.Run(ctx, g, flow.Inputs{}, opts); !errors.Is(err, context.Canceled) {
 			t.Fatalf("seed must interrupt the mount/consumer after source confirmation: %v", err)
 		}
 		return
@@ -1013,16 +1014,16 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 	go func() {
 		var err error
 		if phase == "run" {
-			_, err = rt.Run(ctx, g, pulse.Inputs{}, opts)
+			_, err = rt.Run(ctx, g, flow.Inputs{}, opts)
 		} else {
-			_, err = rt.Resume(ctx, g, pulse.Inputs{}, opts)
+			_, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 		}
 		result <- err
 	}()
 	if phase == "recover" {
 		err := sharedRestoreAwait(t, ctx, result)
-		var scopeFailure *pulse.CheckpointScopeFailure
-		var checkpoint *pulse.CheckpointError
+		var scopeFailure *pulseerrors.CheckpointScopeFailure
+		var checkpoint *pulseerrors.CheckpointError
 		rejected := errors.As(err, &scopeFailure)
 		fmt.Printf("fork wait recover: scope_failure=%t checkpoint=%t Save=%d BeforeStart=%d restored=%d Start=%d source_calls=%d node_calls=%d err=%v\n", rejected, errors.As(err, &checkpoint), saves.Load(), beforeStarts.Load(), restored.Load(), starts.Load(), callCount(dir, "source"), callCount(dir, node), err)
 		if !rejected || errors.As(err, &checkpoint) || scopeFailure.Scope != loadStreamRecord(t, dir).RootScope || saves.Load()+beforeStarts.Load()+restored.Load()+starts.Load() != 0 {
@@ -1058,13 +1059,13 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 	runErr := sharedRestoreAwait(t, ctx, result)
 	final := sharedRestoreAwait(t, ctx, waited)
 	event, graph := sharedRestoreAwait(t, ctx, finished), sharedRestoreAwait(t, ctx, graphFinished)
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	snapshot := e.Snapshot()
 	fmt.Printf("fork wait result: owner_healthy=%t execution_healthy=%t node=%s graph=%s Save_succeeded=%t earlyClose=%t closed=%t source_calls=%d node_calls=%d\n", returned.ownerHealthy, returned.executionHealthy, event.reason, snapshot.Graph.Status, store.succeeded.Load(), store.earlyClose.Load(), store.closed.Load(), callCount(dir, "source"), callCount(dir, node))
 	if !errors.Is(runErr, context.Canceled) || errors.As(runErr, &checkpoint) || !errors.Is(runErr, final) || e.Wait() != final || e.Err() != final || snapshot.Graph.Err != final || graph.err != final || !store.succeeded.Load() || store.earlyClose.Load() || !store.closed.Load() {
 		t.Errorf("local error or successful shared Save lost: Runtime=%v Wait=%v saved=%t earlyClose=%t closed=%t", runErr, final, store.succeeded.Load(), store.earlyClose.Load(), store.closed.Load())
 	}
-	if event.reason != pulse.NodeFailed || !errors.Is(event.err, context.Canceled) || snapshot.Graph.Status != pulse.GraphStatusFailed || graph.reason != pulse.NodeFailed {
+	if event.reason != flow.NodeFailed || !errors.Is(event.err, context.Canceled) || snapshot.Graph.Status != flow.GraphStatusFailed || graph.reason != flow.NodeFailed {
 		t.Errorf("healthy node returned local Fork error: node=%s graph=%s GraphFinished=%s, want failed", event.reason, snapshot.Graph.Status, graph.reason)
 	}
 	if !receive {
@@ -1173,32 +1174,32 @@ func sharedRestoreAwait[T any](t *testing.T, ctx context.Context, signal <-chan 
 func sharedRestoreFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	g, err := pulse.New("shared-restore", "")
+	g, err := flow.New("shared-restore", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := pulse.NewKey[pulse.Stream[int]]("output")
-	if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
+	key := flow.NewKey[flow.Stream[int]]("output")
+	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.ProduceStream(g, "source", "empty confirmed source", key, func(*pulse.RunCtx, *pulse.StreamWriter[int]) error {
+	if err := flow.ProduceStream(g, "source", "empty confirmed source", key, func(*flow.RunCtx, *flow.StreamWriter[int]) error {
 		logCall(dir, "source")
 		return nil
-	}, pulse.WithStreamSource("empty", true)); err != nil {
+	}, flow.WithStreamSource("empty", true)); err != nil {
 		t.Fatal(err)
 	}
 	opts := durable.RunOptions{RunID: "stream-run", Version: "shared-restore/1"}
-	var execution *pulse.Execution
-	var sub *pulse.StreamSubscription[int]
-	opts.BeforeStart = func(e *pulse.Execution) error {
+	var execution *flow.Execution
+	var sub *flow.StreamSubscription[int]
+	opts.BeforeStart = func(e *flow.Execution) error {
 		execution = e
 		var err error
-		sub, err = pulse.SubscribeStream(e, key)
+		sub, err = flow.SubscribeStream(e, key)
 		return err
 	}
 	if phase != "resume" {
 		received := make(chan error, 1)
-		opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{GraphStarted: func(pulse.Site) {
+		opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{GraphStarted: func(flow.Site) {
 			go func() { _, err := sub.Receive(ctx); received <- err }()
 		}})}
 		rt, err := durable.New(fs, durable.NewCodecs())
@@ -1206,9 +1207,9 @@ func sharedRestoreFailureProcess(t *testing.T, fs durable.Store, dir, scenario, 
 			t.Fatal(err)
 		}
 		if phase == "seed" {
-			_, err = rt.Run(ctx, g, pulse.Inputs{}, opts)
+			_, err = rt.Run(ctx, g, flow.Inputs{}, opts)
 		} else {
-			_, err = rt.Resume(ctx, g, pulse.Inputs{}, opts)
+			_, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -1227,11 +1228,11 @@ func sharedRestoreFailureProcess(t *testing.T, fs durable.Store, dir, scenario, 
 	}
 	cancellationFirst := scenario != "shared-restore-store-error"
 	ready, sourceCanceled := make(chan struct{}), make(chan struct{})
-	var graphReason pulse.NodeFinishReason
+	var graphReason flow.NodeFinishReason
 	var graphErr error
 	var graphFinished atomic.Int32
-	opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{
-		GraphStarted: func(pulse.Site) {
+	opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{
+		GraphStarted: func(flow.Site) {
 			go func() { _, _ = sub.Receive(ctx) }()
 			saveCtx := sharedRestoreAwait(t, ctx, store.entered)
 			if cancellationFirst {
@@ -1240,18 +1241,18 @@ func sharedRestoreFailureProcess(t *testing.T, fs durable.Store, dir, scenario, 
 			}
 			close(ready)
 		},
-		Finished: func(_ pulse.Site, node string, reason pulse.NodeFinishReason, _ error) {
-			if node == "source" && reason == pulse.NodeCanceled {
+		Finished: func(_ flow.Site, node string, reason flow.NodeFinishReason, _ error) {
+			if node == "source" && reason == flow.NodeCanceled {
 				close(sourceCanceled)
 			}
 		},
-		GraphFinished: func(_ pulse.Site, reason pulse.NodeFinishReason, err error) {
+		GraphFinished: func(_ flow.Site, reason flow.NodeFinishReason, err error) {
 			graphReason, graphErr = reason, err
 			graphFinished.Add(1)
 		},
 	})}
 	result := make(chan error, 1)
-	go func() { _, err := rt.Resume(ctx, g, pulse.Inputs{}, opts); result <- err }()
+	go func() { _, err := rt.Resume(ctx, g, flow.Inputs{}, opts); result <- err }()
 	sharedRestoreAwait(t, ctx, ready)
 	if cancellationFirst {
 		sharedRestoreAwait(t, ctx, sourceCanceled)
@@ -1267,11 +1268,11 @@ func sharedRestoreFailureProcess(t *testing.T, fs durable.Store, dir, scenario, 
 	release.Do(func() { close(store.reply) })
 	err = sharedRestoreAwait(t, ctx, result)
 	sharedRestoreAwait(t, ctx, store.settled)
-	var checkpoint, finalCheckpoint *pulse.CheckpointError
+	var checkpoint, finalCheckpoint *pulseerrors.CheckpointError
 	final := execution.Wait()
 	// Runtime 合并会话关闭结果；在该错误链中比较可靠错误身份，
 	// 并保持 Core 自身终态值完全相同。
-	if !errors.As(err, &checkpoint) || !errors.As(final, &finalCheckpoint) || checkpoint != finalCheckpoint || execution.Err() != final || execution.Snapshot().Graph.Err != final || execution.Snapshot().Graph.Status != pulse.GraphStatusFailed || graphReason != pulse.NodeFailed || graphErr != final || graphFinished.Load() != 1 {
+	if !errors.As(err, &checkpoint) || !errors.As(final, &finalCheckpoint) || checkpoint != finalCheckpoint || execution.Err() != final || execution.Snapshot().Graph.Err != final || execution.Snapshot().Graph.Status != flow.GraphStatusFailed || graphReason != flow.NodeFailed || graphErr != final || graphFinished.Load() != 1 {
 		t.Errorf("accepted Save classification/observation lost: checkpoint=%t result=%v status=%s GraphFinished=%s/%d", checkpoint != nil, err, execution.Snapshot().Graph.Status, graphReason, graphFinished.Load())
 	}
 	if store.earlyClose.Load() {
@@ -1415,26 +1416,26 @@ func TestStreamRecoveryProcessHelper(t *testing.T) {
 	var events, observations, starts atomic.Int32
 	if strings.HasPrefix(scenario, "managed-") && phase == "resume" {
 		opts.OnEvent = func(durable.Event) error { events.Add(1); return nil }
-		opts.BeforeStart = func(*pulse.Execution) error { starts.Add(1); return nil }
-		opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{
-			GraphStarted: func(pulse.Site) { observations.Add(1) },
+		opts.BeforeStart = func(*flow.Execution) error { starts.Add(1); return nil }
+		opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{
+			GraphStarted: func(flow.Site) { observations.Add(1) },
 		})}
 	}
-	var e *pulse.Execution
+	var e *flow.Execution
 	if phase == "run" {
-		e, err = rt.Run(ctx, g, pulse.Inputs{}, opts)
+		e, err = rt.Run(ctx, g, flow.Inputs{}, opts)
 	} else {
-		e, err = rt.Resume(ctx, g, pulse.Inputs{}, opts)
+		e, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 	}
 	if phase == "run" && strings.HasPrefix(scenario, "uncertain-") {
-		var checkpoint *pulse.CheckpointError
-		if err == nil || !errors.As(err, &checkpoint) || !errors.Is(err, pulse.ErrSkipped) || e.Snapshot().Graph.Status != pulse.GraphStatusFailed {
+		var checkpoint *pulseerrors.CheckpointError
+		if err == nil || !errors.As(err, &checkpoint) || !errors.Is(err, pulseerrors.ErrSkipped) || e.Snapshot().Graph.Status != flow.GraphStatusFailed {
 			t.Fatalf("uncertain reliable error swallowed: %v", err)
 		}
 		os.Exit(crashExit)
 	}
 	if (scenario == "managed-missing" || scenario == "managed-wrong-owner") && phase == "resume" {
-		var checkpoint *pulse.CheckpointError
+		var checkpoint *pulseerrors.CheckpointError
 		if !errors.As(err, &checkpoint) || checkpoint.Operation != "validate restore" || events.Load() != 0 || observations.Load() != 0 || starts.Load() != 0 {
 			t.Fatalf("incomplete history was not rejected before recovery events/Start: err=%v events=%d observations=%d starts=%d sum=%d", err, events.Load(), observations.Load(), starts.Load(), managedSum(t, loadStreamRecord(t, dir)))
 		}
@@ -1453,8 +1454,8 @@ func TestStreamRecoveryProcessHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.HasPrefix(scenario, "ordinary-") {
-		value, state, err := pulse.ReadOutput(e, pulse.NewKey[int]("ordinary"))
-		if err != nil || state != pulse.SlotStateReady || value != ordinaryRecoveryValue(scenario) {
+		value, state, err := flow.ReadOutput(e, flow.NewKey[int]("ordinary"))
+		if err != nil || state != flow.SlotStateReady || value != ordinaryRecoveryValue(scenario) {
 			t.Fatalf("message value lost across process exit: value=%d state=%s err=%v", value, state, err)
 		}
 	}
@@ -1467,46 +1468,46 @@ func ordinaryRecoveryValue(scenario string) int {
 	return 42
 }
 
-func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
+func streamRecoveryGraph(t *testing.T, dir, scenario string) *flow.Graph {
 	t.Helper()
-	g, err := pulse.New("stream-recovery", "真实进程退出增量恢复")
+	g, err := flow.New("stream-recovery", "真实进程退出增量恢复")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, output := pulse.NewKey[pulse.Stream[int]]("input"), pulse.NewKey[pulse.Stream[int]]("output")
-	ordinary := pulse.NewKey[int]("ordinary")
-	done := pulse.NewKey[int]("done")
-	sinkProvides := pulse.Provides[int]()
+	input, output := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output")
+	ordinary := flow.NewKey[int]("ordinary")
+	done := flow.NewKey[int]("done")
+	sinkProvides := flow.Provides[int]()
 	if scenario == "nested-stream" {
-		sinkProvides = pulse.Provides(done)
-		if err := g.DeclareOutput(pulse.NewPort(done)); err != nil {
+		sinkProvides = flow.Provides(done)
+		if err := g.DeclareOutput(flow.NewPort(done)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	processorProvides := pulse.Provides(output)
+	processorProvides := flow.Provides(output)
 	if strings.HasPrefix(scenario, "ordinary-") {
-		processorProvides = pulse.Deps(processorProvides, pulse.Provides(ordinary))
-		if err := g.DeclareOutput(pulse.NewPort(ordinary)); err != nil {
+		processorProvides = flow.Deps(processorProvides, flow.Provides(ordinary))
+		if err := g.DeclareOutput(flow.NewPort(ordinary)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add := func(n *pulse.Node) {
+	add := func(n *flow.Node) {
 		if err := g.Add(n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	sourceRequires := pulse.Requires[int]()
+	sourceRequires := flow.Requires[int]()
 	if strings.HasPrefix(scenario, "managed-") {
-		ready := pulse.NewKey[int]("source-ready")
-		sourceRequires = pulse.Requires(ready)
-		add(pulse.NewNode("source-ready", "恢复事件对照", nil, pulse.Provides(ready), func(rc *pulse.RunCtx) error {
-			return pulse.Set(rc, ready, 1)
+		ready := flow.NewKey[int]("source-ready")
+		sourceRequires = flow.Requires(ready)
+		add(flow.NewNode("source-ready", "恢复事件对照", nil, flow.Provides(ready), func(rc *flow.RunCtx) error {
+			return flow.Set(rc, ready, 1)
 		}))
 	}
-	swallow := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { _ = next(rc); return nil }
-	add(pulse.NewNode("source", "可靠渐进来源", sourceRequires, pulse.Provides(input), func(rc *pulse.RunCtx) error {
+	swallow := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { _ = next(rc); return nil }
+	add(flow.NewNode("source", "可靠渐进来源", sourceRequires, flow.Provides(input), func(rc *flow.RunCtx) error {
 		logCall(dir, "source")
-		writer, err := pulse.OpenStream(rc, input, pulse.WithBuffer(4), pulse.WithStreamSource("source/integers", scenario != "completed-tail"))
+		writer, err := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("source/integers", scenario != "completed-tail"))
 		if err != nil {
 			return err
 		}
@@ -1521,17 +1522,17 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
 		}
 		return nil
 	}, swallow))
-	add(pulse.NewNode("processor", "消息事务", pulse.Requires(input), processorProvides, func(rc *pulse.RunCtx) error {
-		writer, err := pulse.OpenStream(rc, output, pulse.WithBuffer(4), pulse.WithStreamSource("processor/output", true))
+	add(flow.NewNode("processor", "消息事务", flow.Requires(input), processorProvides, func(rc *flow.RunCtx) error {
+		writer, err := flow.OpenStream(rc, output, flow.WithBuffer(4), flow.WithStreamSource("processor/output", true))
 		if err != nil {
 			return err
 		}
-		stream, err := pulse.Get(rc, input)
+		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
 		}
 		if scenario == "ordinary-first-write" {
-			if err := pulse.Set(rc, ordinary, 11); err != nil {
+			if err := flow.Set(rc, ordinary, 11); err != nil {
 				return err
 			}
 		}
@@ -1543,7 +1544,7 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
 			if err != nil {
 				return err
 			}
-			if err := pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error {
+			if err := flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, value int) error {
 				file, err := os.OpenFile(filepath.Join(dir, "processor.calls"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 				if err != nil {
 					return err
@@ -1559,11 +1560,11 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
 				if err := file.Close(); err != nil {
 					return err
 				}
-				sum, _, err := pulse.GetMessageState[int](rc, "sum")
+				sum, _, err := flow.GetMessageState[int](rc, "sum")
 				if err != nil {
 					return err
 				}
-				if err := pulse.SetMessageState(rc, "sum", sum+value); err != nil {
+				if err := flow.SetMessageState(rc, "sum", sum+value); err != nil {
 					return err
 				}
 				if err := writer.Send(sum + value); err != nil {
@@ -1574,7 +1575,7 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
 					if scenario == "ordinary-first-write" {
 						ordinaryValue = 22
 					}
-					if err := pulse.Set(rc, ordinary, ordinaryValue); err != nil {
+					if err := flow.Set(rc, ordinary, ordinaryValue); err != nil {
 						return err
 					}
 				}
@@ -1586,13 +1587,13 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
 					return errors.New("business failure of message 2")
 				}
 				return nil
-			}, pulse.WithMessageRetry(2, 0)); err != nil {
+			}, flow.WithMessageRetry(2, 0)); err != nil {
 				return err
 			}
 		}
 	}, swallow))
-	add(pulse.NewNode("sink", "可靠读取组", pulse.Requires(output), sinkProvides, func(rc *pulse.RunCtx) error {
-		stream, err := pulse.Get(rc, output)
+	add(flow.NewNode("sink", "可靠读取组", flow.Requires(output), sinkProvides, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, output)
 		if err != nil {
 			return err
 		}
@@ -1600,7 +1601,7 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
 			delivery, err := stream.Receive(rc)
 			if err == io.EOF {
 				if scenario == "nested-stream" {
-					return pulse.Set(rc, done, 1)
+					return flow.Set(rc, done, 1)
 				}
 				return nil
 			}
@@ -1613,11 +1614,11 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *pulse.Graph {
 		}
 	}))
 	if scenario == "nested-stream" {
-		parent, err := pulse.New("stream-parent", "嵌套增量作用域")
+		parent, err := flow.New("stream-parent", "嵌套增量作用域")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := pulse.Sub(parent, "mount", "", []pulse.SubBind{pulse.Out(done, pulse.NewKey[int]("result"))}, g); err != nil {
+		if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(done, flow.NewKey[int]("result"))}, g); err != nil {
 			t.Fatal(err)
 		}
 		return parent
@@ -1774,13 +1775,13 @@ func TestFailedStreamProcessHelper(t *testing.T) {
 	defer cancel()
 	g := failedStreamGraph(t, dir, tc, aliasSaved, cancel)
 	opts := durable.RunOptions{RunID: "stream-run", Version: "failed-stream/1"}
-	var execution *pulse.Execution
+	var execution *flow.Execution
 	if phase == "run" {
-		execution, err = rt.Run(ctx, g, pulse.Inputs{}, opts)
+		execution, err = rt.Run(ctx, g, flow.Inputs{}, opts)
 	} else {
-		execution, err = rt.Resume(ctx, g, pulse.Inputs{}, opts)
+		execution, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 	}
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	if phase == "run" && (tc.Fault == "uncertain" || tc.Fault == "before") {
 		if !errors.As(err, &checkpoint) || !errors.Is(err, failedStreamSaveError) {
 			t.Fatalf("reliable Save failure did not stop execution: %v", err)
@@ -1801,50 +1802,50 @@ func TestFailedStreamProcessHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tc.Catch && phase != "run" {
-		value, state, err := pulse.ReadOutput(execution, pulse.NewKey[int]("result"))
-		if err != nil || state != pulse.SlotStateReady || value != 99 {
+		value, state, err := flow.ReadOutput(execution, flow.NewKey[int]("result"))
+		if err != nil || state != flow.SlotStateReady || value != 99 {
 			t.Fatalf("parent catch output=%d/%s/%v", value, state, err)
 		}
 	}
 }
 
-func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved <-chan struct{}, cancel context.CancelFunc) *pulse.Graph {
+func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved <-chan struct{}, cancel context.CancelFunc) *flow.Graph {
 	t.Helper()
-	graph := func(id string) *pulse.Graph {
-		g, err := pulse.New(id, "")
+	graph := func(id string) *flow.Graph {
+		g, err := flow.New(id, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return g
 	}
-	add := func(g *pulse.Graph, n *pulse.Node) {
+	add := func(g *flow.Graph, n *flow.Node) {
 		if err := g.Add(n); err != nil {
 			t.Fatal(err)
 		}
 	}
 	g := graph("failed-child")
-	inputs := make([]pulse.Key[pulse.Stream[int]], tc.Outputs)
+	inputs := make([]flow.Key[flow.Stream[int]], tc.Outputs)
 	for i := range inputs {
-		inputs[i] = pulse.NewKey[pulse.Stream[int]](fmt.Sprintf("input%d", i))
+		inputs[i] = flow.NewKey[flow.Stream[int]](fmt.Sprintf("input%d", i))
 	}
-	result := pulse.NewKey[int]("result")
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	result := flow.NewKey[int]("result")
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	producer := g
 	if tc.Indirect {
 		producer = graph("indirect-source")
-		if err := producer.DeclareOutput(pulse.NewPort(inputs[0])); err != nil {
+		if err := producer.DeclareOutput(flow.NewPort(inputs[0])); err != nil {
 			t.Fatal(err)
 		}
-		if err := pulse.Sub(g, "producer", "", []pulse.SubBind{pulse.Out(inputs[0], inputs[0])}, producer); err != nil {
+		if err := flow.Sub(g, "producer", "", []flow.SubBind{flow.Out(inputs[0], inputs[0])}, producer); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(producer, pulse.NewNode("source", "", nil, pulse.Provides(inputs...), func(rc *pulse.RunCtx) error {
+	add(producer, flow.NewNode("source", "", nil, flow.Provides(inputs...), func(rc *flow.RunCtx) error {
 		calls := logCall(dir, "failure-source")
 		for _, input := range inputs {
-			if _, err := pulse.OpenStream(rc, input, pulse.WithBuffer(1), pulse.WithStreamSource(input.Name(), true)); err != nil {
+			if _, err := flow.OpenStream(rc, input, flow.WithBuffer(1), flow.WithStreamSource(input.Name(), true)); err != nil {
 				return err
 			}
 		}
@@ -1864,23 +1865,23 @@ func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved
 		}
 		return nil
 	}))
-	reads := append([]pulse.Key[pulse.Stream[int]](nil), inputs...)
+	reads := append([]flow.Key[flow.Stream[int]](nil), inputs...)
 	if tc.Alias {
-		pass, inlet, alias := graph("failed-pass"), pulse.NewKey[pulse.Stream[int]]("inlet"), pulse.NewKey[pulse.Stream[int]]("alias")
-		if err := pass.DeclareInput(pulse.NewPort(inlet)); err != nil {
+		pass, inlet, alias := graph("failed-pass"), flow.NewKey[flow.Stream[int]]("inlet"), flow.NewKey[flow.Stream[int]]("alias")
+		if err := pass.DeclareInput(flow.NewPort(inlet)); err != nil {
 			t.Fatal(err)
 		}
-		if err := pass.DeclareOutput(pulse.NewPort(inlet)); err != nil {
+		if err := pass.DeclareOutput(flow.NewPort(inlet)); err != nil {
 			t.Fatal(err)
 		}
-		if err := pulse.Sub(g, "pass", "", []pulse.SubBind{pulse.In(inputs[0], inlet), pulse.Out(inlet, alias)}, pass); err != nil {
+		if err := flow.Sub(g, "pass", "", []flow.SubBind{flow.In(inputs[0], inlet), flow.Out(inlet, alias)}, pass); err != nil {
 			t.Fatal(err)
 		}
 		reads[0] = alias
 	}
-	add(g, pulse.NewNode("sink", "", pulse.Requires(reads...), pulse.Provides(result), func(rc *pulse.RunCtx) error {
+	add(g, flow.NewNode("sink", "", flow.Requires(reads...), flow.Provides(result), func(rc *flow.RunCtx) error {
 		for _, input := range reads {
-			stream, err := pulse.Get(rc, input)
+			stream, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
@@ -1888,32 +1889,32 @@ func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved
 				return err
 			}
 		}
-		return pulse.Set(rc, result, 42)
+		return flow.Set(rc, result, 42)
 	}))
 	if tc.Retries == 0 {
 		return g
 	}
 	parent := graph("failed-parent")
-	if err := parent.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := parent.DeclareOutput(flow.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
-	aspects := []pulse.Aspect{pulse.Retry(tc.Retries, 0)}
+	aspects := []flow.Aspect{flow.Retry(tc.Retries, 0)}
 	if tc.Nested {
-		aspects = append(aspects, pulse.Retry(tc.Retries, 0))
+		aspects = append(aspects, flow.Retry(tc.Retries, 0))
 	}
 	if tc.Catch {
-		aspects = append(aspects, func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+		aspects = append(aspects, func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 			if err := next(rc); err != nil {
-				var checkpoint *pulse.CheckpointError
+				var checkpoint *pulseerrors.CheckpointError
 				if errors.As(err, &checkpoint) {
 					return err
 				}
-				return pulse.Set(rc, result, 99)
+				return flow.Set(rc, result, 99)
 			}
 			return nil
 		})
 	}
-	if err := pulse.Sub(parent, "mount", "", []pulse.SubBind{pulse.Out(result, result)}, g, aspects...); err != nil {
+	if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(result, result)}, g, aspects...); err != nil {
 		t.Fatal(err)
 	}
 	return parent
@@ -2114,7 +2115,7 @@ func (s *streamInjectedSession) observe(record durable.RunRecord, commit func() 
 	if match {
 		s.first = false
 		if strings.HasPrefix(s.scenario, "uncertain-") {
-			return fmt.Errorf("storage acknowledgement lost: %w", pulse.ErrSkipped)
+			return fmt.Errorf("storage acknowledgement lost: %w", pulseerrors.ErrSkipped)
 		}
 		os.Exit(crashExit)
 	}

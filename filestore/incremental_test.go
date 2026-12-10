@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	pulse "github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func incrementalSeed(id string) durable.RunRecord {
@@ -120,30 +120,30 @@ func TestIncrementalRuntimeFiveHundredAndResume(t *testing.T) {
 	}
 	measured := &measuredStore{Store: st}
 	total, calls := 0, 0
-	g, err := pulse.New("incremental-500", "")
+	g, err := flow.New("incremental-500", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := pulse.NewKey[pulse.Stream[int]]("numbers")
-	if err = pulse.ProduceStream(g, "source", "", key, func(_ *pulse.RunCtx, w *pulse.StreamWriter[int]) error {
+	key := flow.NewKey[flow.Stream[int]]("numbers")
+	if err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= 500; i++ {
 			if err := w.SendAt(i, i); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, pulse.WithBuffer(1), pulse.WithStreamSource("integers", true)); err != nil {
+	}, flow.WithBuffer(1), flow.WithStreamSource("integers", true)); err != nil {
 		t.Fatal(err)
 	}
-	if err = pulse.ConsumeStream(g, "sum", "", key, func(rc *pulse.RunCtx, v int) error {
-		old, _, err := pulse.GetMessageState[int](rc, "sum")
+	if err = flow.ConsumeStream(g, "sum", "", key, func(rc *flow.RunCtx, v int) error {
+		old, _, err := flow.GetMessageState[int](rc, "sum")
 		if err != nil {
 			return err
 		}
 		total = old + v
 		calls++
-		return pulse.SetMessageState(rc, "sum", total)
-	}, pulse.WithMessageHandling(pulse.WithMessageRetry(2, 0))); err != nil {
+		return flow.SetMessageState(rc, "sum", total)
+	}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0))); err != nil {
 		t.Fatal(err)
 	}
 	rt, err := durable.New(measured, durable.NewCodecs())
@@ -151,7 +151,7 @@ func TestIncrementalRuntimeFiveHundredAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := durable.RunOptions{RunID: "500", Version: "1"}
-	if _, err = rt.Run(t.Context(), g, pulse.Inputs{}, opts); err != nil {
+	if _, err = rt.Run(t.Context(), g, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	if total != 125250 || calls != 500 || measured.commits < 1500 {
@@ -180,7 +180,7 @@ func TestIncrementalRuntimeFiveHundredAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	total = -1
-	if _, err = rt.Resume(t.Context(), g, pulse.Inputs{}, opts); err != nil {
+	if _, err = rt.Resume(t.Context(), g, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	if total != -1 || calls != 500 {

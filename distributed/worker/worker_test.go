@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestReasonClassifiesClockRegression(t *testing.T) {
@@ -167,17 +167,17 @@ func (f *fake) Block(ctx context.Context, t d.Token, s string, m d.Mutation) err
 	f.block <- s
 	return nil
 }
-func fixture(t *testing.T, fn func(*pulse.RunCtx) error) (*Worker, *fake) {
+func fixture(t *testing.T, fn func(*flow.RunCtx) error) (*Worker, *fake) {
 	t.Helper()
 	factory := func() (d.Assembly, error) {
-		g, err := pulse.New("work", "test")
+		g, err := flow.New("work", "test")
 		if err != nil {
 			return d.Assembly{}, err
 		}
-		if err = g.Add(pulse.NewNode("node", "", nil, nil, fn)); err != nil {
+		if err = g.Add(flow.NewNode("node", "", nil, nil, fn)); err != nil {
 			return d.Assembly{}, err
 		}
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, nil
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, nil
 	}
 	reg := &d.Registry{}
 	_, err := reg.Register("task", "v1", factory)
@@ -185,7 +185,7 @@ func fixture(t *testing.T, fn func(*pulse.RunCtx) error) (*Worker, *fake) {
 		t.Fatal(err)
 	}
 	a, _ := factory()
-	task, err := d.NewTask(context.Background(), d.Identity{Namespace: "ns", RunID: "run"}, "task", "v1", a.Graph, pulse.Inputs{}, a.Codecs)
+	task, err := d.NewTask(context.Background(), d.Identity{Namespace: "ns", RunID: "run"}, "task", "v1", a.Graph, flow.Inputs{}, a.Codecs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,16 +239,16 @@ func (c *claimCapture) Claim(_ context.Context, request d.ClaimRequest) ([]d.Cla
 }
 
 func TestClaimPublishesExactBusinessRouteSet(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	_, err := w.cfg.Registry.Register("task", "v2", func() (d.Assembly, error) {
-		g, err := pulse.New("other-work", "second business route")
+		g, err := flow.New("other-work", "second business route")
 		if err != nil {
 			return d.Assembly{}, err
 		}
-		if err := g.Add(pulse.NewNode("node", "", nil, nil, func(*pulse.RunCtx) error { return nil })); err != nil {
+		if err := g.Add(flow.NewNode("node", "", nil, nil, func(*flow.RunCtx) error { return nil })); err != nil {
 			return d.Assembly{}, err
 		}
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, nil
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func TestClaimPublishesExactBusinessRouteSet(t *testing.T) {
 
 func TestUnknownClaimOriginalIdentityAndRuntimeFinish(t *testing.T) {
 	var calls atomic.Int32
-	w, f := fixture(t, func(*pulse.RunCtx) error { calls.Add(1); return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { calls.Add(1); return nil })
 	f.claimUnknown = true
 	runWorker(t, w)
 	req := await(t, f.finish)
@@ -294,7 +294,7 @@ func TestUnknownClaimOriginalIdentityAndRuntimeFinish(t *testing.T) {
 	}
 }
 func TestSaveUnknownNeverFinishesOrReleases(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	f.saveUnknown = true
 	runWorker(t, w)
 	until(t, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.record != nil })
@@ -314,7 +314,7 @@ func TestRenewUnknownRetainsExecutionAndCapacityUntilQuiescent(t *testing.T) {
 	entered := make(chan struct{})
 	exit := make(chan struct{})
 	var calls atomic.Int32
-	w, f := fixture(t, func(*pulse.RunCtx) error { calls.Add(1); close(entered); <-exit; return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { calls.Add(1); close(entered); <-exit; return nil })
 	f.renewCalled = make(chan struct{}, 20)
 	runWorker(t, w)
 	await(t, entered)
@@ -345,8 +345,8 @@ func TestRenewUnknownRetainsExecutionAndCapacityUntilQuiescent(t *testing.T) {
 	}
 }
 func TestPauseResumeDrainAndBoot(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
-	other, _ := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
+	other, _ := fixture(t, func(*flow.RunCtx) error { return nil })
 	if w.Identity().BootID == other.Identity().BootID || len(w.Identity().BootID) != 32 {
 		t.Fatal("boot identity")
 	}
@@ -370,7 +370,7 @@ func TestPauseResumeDrainAndBoot(t *testing.T) {
 	}
 }
 func TestSessionSealWaitsForInflightSave(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	f.saveEntered = make(chan struct{}, 1)
 	f.saveExit = make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -402,7 +402,7 @@ func TestSessionSealWaitsForInflightSave(t *testing.T) {
 }
 func TestRuntimeRejectedRecordBlocksBeforeBusiness(t *testing.T) {
 	var calls atomic.Int32
-	w, f := fixture(t, func(*pulse.RunCtx) error { calls.Add(1); return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { calls.Add(1); return nil })
 	f.record = &durable.RunRecord{RunID: "wrong"}
 	runWorker(t, w)
 	if got := await(t, f.block); got != "invalid_record" {

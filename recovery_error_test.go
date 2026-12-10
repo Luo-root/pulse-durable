@@ -3,9 +3,10 @@ package durable_test
 import (
 	"context"
 	"errors"
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"os"
 	"os/exec"
 	"reflect"
@@ -16,16 +17,16 @@ import (
 	"unicode/utf8"
 )
 
-func recoveryGraph(t *testing.T, id string) *pulse.Graph {
+func recoveryGraph(t *testing.T, id string) *flow.Graph {
 	t.Helper()
-	g, err := pulse.New(id, "")
+	g, err := flow.New(id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return g
 }
 
-func recoveryAdd(t *testing.T, g *pulse.Graph, n *pulse.Node) {
+func recoveryAdd(t *testing.T, g *flow.Graph, n *flow.Node) {
 	t.Helper()
 	if err := g.Add(n); err != nil {
 		t.Fatal(err)
@@ -93,7 +94,7 @@ func (e *recoveryCauseError) Unwrap() error { return e.cause }
 
 func checkRecoveryFailure(t *testing.T, err error, cause *recoveryCauseError) {
 	t.Helper()
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	if !errors.As(err, &checkpoint) || checkpoint.Operation == "" || checkpoint.Err == nil {
 		t.Fatalf("operation was not a checkpoint failure: %v", err)
 	}
@@ -112,28 +113,28 @@ func TestRecoveryEventsClassifyRootAndChildFailures(t *testing.T) {
 	for _, site := range []string{"root", "child"} {
 		for _, failure := range []string{"error", "panic-error", "panic-text", "panic-nil"} {
 			t.Run(site+"/"+failure, func(t *testing.T) {
-				cause := &recoveryCauseError{cause: errors.Join(errors.New("event sentinel"), pulse.ErrSkipped, context.Canceled)}
+				cause := &recoveryCauseError{cause: errors.Join(errors.New("event sentinel"), pulseerrors.ErrSkipped, context.Canceled)}
 				leaf := recoveryGraph(t, "leaf-graph")
-				leafOutput := pulse.NewKey[int]("output")
+				leafOutput := flow.NewKey[int]("output")
 				output := leafOutput
 				var body atomic.Int32
-				recoveryAdd(t, leaf, pulse.NewNode("leaf", "", nil, pulse.Provides(leafOutput), func(rc *pulse.RunCtx) error {
+				recoveryAdd(t, leaf, flow.NewNode("leaf", "", nil, flow.Provides(leafOutput), func(rc *flow.RunCtx) error {
 					body.Add(1)
-					return pulse.Set(rc, leafOutput, 7)
+					return flow.Set(rc, leafOutput, 7)
 				}))
-				if err := leaf.DeclareOutput(pulse.NewPort(output)); err != nil {
+				if err := leaf.DeclareOutput(flow.NewPort(output)); err != nil {
 					t.Fatal(err)
 				}
 				g := leaf
 				var store durable.Store = durable.NewMemoryStore()
 				if site == "child" {
 					g = recoveryGraph(t, "parent")
-					bridged := pulse.NewKey[int]("bridged")
-					if err := pulse.Sub(g, "mount", "", []pulse.SubBind{pulse.Out(output, bridged)}, leaf,
-						pulse.Retry(2, 0), func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { _ = next(rc); return nil }); err != nil {
+					bridged := flow.NewKey[int]("bridged")
+					if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(output, bridged)}, leaf,
+						flow.Retry(2, 0), func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { _ = next(rc); return nil }); err != nil {
 						t.Fatal(err)
 					}
-					if err := g.DeclareOutput(pulse.NewPort(bridged)); err != nil {
+					if err := g.DeclareOutput(flow.NewPort(bridged)); err != nil {
 						t.Fatal(err)
 					}
 					output = bridged
@@ -141,7 +142,7 @@ func TestRecoveryEventsClassifyRootAndChildFailures(t *testing.T) {
 						saveMatch: func(r durable.RunRecord) bool { return recoveryHasNode(r, "parent", "mount") }}
 				}
 				rt := recoveryRuntime(t, store, durable.NewCodecs())
-				_, firstErr := rt.Run(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+				_, firstErr := rt.Run(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 				if (firstErr != nil) != (site == "child") || body.Load() != 1 {
 					t.Fatalf("invalid recovery fixture: body=%d err=%v", body.Load(), firstErr)
 				}
@@ -153,41 +154,41 @@ func TestRecoveryEventsClassifyRootAndChildFailures(t *testing.T) {
 					}
 				}
 				var events, leafObservations, parentFinished atomic.Int32
-				observer := pulse.ObserverFunc{
-					GraphStarted: func(s pulse.Site) {
+				observer := flow.ObserverFunc{
+					GraphStarted: func(s flow.Site) {
 						if s.Graph == "leaf-graph" {
 							leafObservations.Add(1)
 						}
 					},
-					GraphFinished: func(s pulse.Site, reason pulse.NodeFinishReason, err error) {
+					GraphFinished: func(s flow.Site, reason flow.NodeFinishReason, err error) {
 						if s.Graph == "leaf-graph" {
 							leafObservations.Add(1)
 						} else {
 							parentFinished.Add(1)
-							var checkpoint *pulse.CheckpointError
-							if reason != pulse.NodeFailed || !errors.As(err, &checkpoint) {
+							var checkpoint *pulseerrors.CheckpointError
+							if reason != flow.NodeFailed || !errors.As(err, &checkpoint) {
 								t.Errorf("callback failure became success or cancellation: %s %v", reason, err)
 							}
 						}
 					},
-					Waiting: func(s pulse.Site, _ string) {
+					Waiting: func(s flow.Site, _ string) {
 						if s.Graph == "leaf-graph" {
 							leafObservations.Add(1)
 						}
 					},
-					Running: func(s pulse.Site, _ string) {
+					Running: func(s flow.Site, _ string) {
 						if s.Graph == "leaf-graph" {
 							leafObservations.Add(1)
 						}
 					},
-					Finished: func(s pulse.Site, _ string, _ pulse.NodeFinishReason, _ error) {
+					Finished: func(s flow.Site, _ string, _ flow.NodeFinishReason, _ error) {
 						if s.Graph == "leaf-graph" {
 							leafObservations.Add(1)
 						}
 					},
 				}
 				opts := recoveryOptions("run")
-				opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(observer)}
+				opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(observer)}
 				opts.OnEvent = func(e durable.Event) error {
 					events.Add(1)
 					if e.Kind != durable.EventRestored || e.RunID != "run" || e.Graph != "leaf-graph" || e.NodeID != "leaf" || e.Scope != leafScope || e.Path != leafPath {
@@ -203,7 +204,7 @@ func TestRecoveryEventsClassifyRootAndChildFailures(t *testing.T) {
 					}
 					return cause
 				}
-				e, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts)
+				e, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts)
 				wantCause := cause
 				if failure == "panic-text" || failure == "panic-nil" {
 					wantCause = nil
@@ -212,21 +213,21 @@ func TestRecoveryEventsClassifyRootAndChildFailures(t *testing.T) {
 				if e == nil || events.Load() != 1 || body.Load() != 1 || leafObservations.Load() != 0 {
 					t.Fatalf("recovery failure replayed business or invented lifecycle: execution=%v events=%d body=%d observations=%d", e != nil, events.Load(), body.Load(), leafObservations.Load())
 				}
-				if site == "root" && e.Snapshot().Graph.Status != pulse.GraphStatusPending {
+				if site == "root" && e.Snapshot().Graph.Status != flow.GraphStatusPending {
 					t.Fatal("root recovery failure invented a started execution")
 				}
-				if site == "child" && (e.Snapshot().Graph.Status != pulse.GraphStatusFailed || parentFinished.Load() != 1) {
+				if site == "child" && (e.Snapshot().Graph.Status != flow.GraphStatusFailed || parentFinished.Load() != 1) {
 					t.Fatal("parent swallowed recovery failure or classified it as cancellation")
 				}
 				if after := recoveryRecord(t, store, "run"); !reflect.DeepEqual(before, after) {
 					t.Fatal("failed callback altered confirmed records or attempt cursors")
 				}
-				resumed, err := rt.Resume(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+				resumed, err := rt.Resume(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 				if err != nil {
 					t.Fatal(err)
 				}
-				value, state, err := pulse.ReadOutput(resumed, output)
-				if err != nil || value != 7 || state != pulse.SlotStateReady || body.Load() != 1 {
+				value, state, err := flow.ReadOutput(resumed, output)
+				if err != nil || value != 7 || state != flow.SlotStateReady || body.Load() != 1 {
 					t.Fatalf("recovery did not retain confirmed work: %v %v %v body=%d", value, state, err, body.Load())
 				}
 			})
@@ -311,7 +312,7 @@ func TestRuntimeStoreOperationsAreCheckpointFailures(t *testing.T) {
 	for _, op := range []string{"acquire", "load", "save", "close"} {
 		for _, failure := range []string{"error", "panic-text", "panic-nil", "panic-error"} {
 			t.Run(op+"/"+failure, func(t *testing.T) {
-				cause := &recoveryCauseError{cause: errors.Join(errors.New("store sentinel"), pulse.ErrSkipped)}
+				cause := &recoveryCauseError{cause: errors.Join(errors.New("store sentinel"), pulseerrors.ErrSkipped)}
 				base := durable.NewMemoryStore()
 				store := &startupFaultStore{Store: base, op: op, cause: cause}
 				wantCause := cause
@@ -325,8 +326,8 @@ func TestRuntimeStoreOperationsAreCheckpointFailures(t *testing.T) {
 				}
 				g := recoveryGraph(t, "store-failure")
 				var body atomic.Int32
-				recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { body.Add(1); return nil }))
-				e, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(context.Background(), g, pulse.Inputs{}, recoveryOptions("run"))
+				recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+				e, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 				checkRecoveryFailure(t, err, wantCause)
 				operation := op
 				if operation == "save" {
@@ -338,7 +339,7 @@ func TestRuntimeStoreOperationsAreCheckpointFailures(t *testing.T) {
 				wantBody := int32(0)
 				if op == "close" {
 					wantBody = 1
-					if e == nil || e.Snapshot().Graph.Status != pulse.GraphStatusCompleted {
+					if e == nil || e.Snapshot().Graph.Status != flow.GraphStatusCompleted {
 						t.Fatal("session cleanup changed the actual execution result")
 					}
 				}
@@ -361,17 +362,17 @@ func TestRuntimeArgumentsAndConflictsAreNotCheckpointFailures(t *testing.T) {
 	store := durable.NewMemoryStore()
 	rt := recoveryRuntime(t, store, durable.NewCodecs())
 	g := recoveryGraph(t, "arguments")
-	input := pulse.NewKey[int]("input")
-	if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
+	input := flow.NewKey[int]("input")
+	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
 		t.Fatal(err)
 	}
 	var body atomic.Int32
-	recoveryAdd(t, g, pulse.NewNode("work", "", pulse.Requires(input), nil, func(*pulse.RunCtx) error { body.Add(1); return nil }))
-	var in, changed pulse.Inputs
-	if err := pulse.Seed(&in, input, 7); err != nil {
+	recoveryAdd(t, g, flow.NewNode("work", "", flow.Requires(input), nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+	var in, changed flow.Inputs
+	if err := flow.Seed(&in, input, 7); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Seed(&changed, input, 8); err != nil {
+	if err := flow.Seed(&changed, input, 8); err != nil {
 		t.Fatal(err)
 	}
 	opts := recoveryOptions("run")
@@ -390,8 +391,8 @@ func TestRuntimeArgumentsAndConflictsAreNotCheckpointFailures(t *testing.T) {
 		name    string
 		runtime *durable.Runtime
 		ctx     context.Context
-		graph   *pulse.Graph
-		inputs  pulse.Inputs
+		graph   *flow.Graph
+		inputs  flow.Inputs
 		opts    durable.RunOptions
 		resume  bool
 		want    error
@@ -421,7 +422,7 @@ func TestRuntimeArgumentsAndConflictsAreNotCheckpointFailures(t *testing.T) {
 			} else {
 				_, err = runtime.Run(tc.ctx, tc.graph, tc.inputs, tc.opts)
 			}
-			var checkpoint *pulse.CheckpointError
+			var checkpoint *pulseerrors.CheckpointError
 			if err == nil || errors.As(err, &checkpoint) || (tc.want != nil && !errors.Is(err, tc.want)) {
 				t.Fatalf("ordinary argument/ownership/conflict error misclassified: %v", err)
 			}
@@ -453,29 +454,29 @@ func TestRuntimeRunIDValidationBeforeStore(t *testing.T) {
 				rt := recoveryRuntime(t, store, durable.NewCodecs())
 				g := recoveryGraph(t, "run-id")
 				var body, observations, events atomic.Int32
-				recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { body.Add(1); return nil }))
+				recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
 				opts := recoveryOptions(tc.id)
 				opts.OnEvent = func(durable.Event) error { events.Add(1); return nil }
-				opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{
-					GraphStarted: func(pulse.Site) { observations.Add(1) },
+				opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{
+					GraphStarted: func(flow.Site) { observations.Add(1) },
 				})}
 				for _, action := range []string{"Run", "Resume"} {
 					t.Run(action, func(t *testing.T) {
 						before := store.acquires.Load()
-						var execution *pulse.Execution
+						var execution *flow.Execution
 						var err error
 						if action == "Run" {
-							execution, err = rt.Run(context.Background(), g, pulse.Inputs{}, opts)
+							execution, err = rt.Run(context.Background(), g, flow.Inputs{}, opts)
 						} else {
-							execution, err = rt.Resume(context.Background(), g, pulse.Inputs{}, opts)
+							execution, err = rt.Resume(context.Background(), g, flow.Inputs{}, opts)
 						}
 						if tc.valid {
-							if err != nil || execution == nil || execution.Snapshot().Graph.Status != pulse.GraphStatusCompleted || store.acquires.Load() != before+1 || body.Load() != 1 {
+							if err != nil || execution == nil || execution.Snapshot().Graph.Status != flow.GraphStatusCompleted || store.acquires.Load() != before+1 || body.Load() != 1 {
 								t.Fatalf("valid RunID rejected or confirmed business reran: execution=%v acquires=%d body=%d err=%v", execution != nil, store.acquires.Load(), body.Load(), err)
 							}
 							return
 						}
-						var checkpoint *pulse.CheckpointError
+						var checkpoint *pulseerrors.CheckpointError
 						if err == nil || errors.As(err, &checkpoint) || execution != nil || store.acquires.Load() != 0 || body.Load() != 0 || observations.Load() != 0 || events.Load() != 0 {
 							t.Fatalf("invalid RunID was not rejected before Store/Execution: execution=%v acquires=%d body=%d observations=%d events=%d err=%v", execution != nil, store.acquires.Load(), body.Load(), observations.Load(), events.Load(), err)
 						}
@@ -496,7 +497,7 @@ func TestRuntimeRunIDValidationBeforeStore(t *testing.T) {
 
 type inspectionPanicError struct {
 	method string
-	exec   *pulse.Execution
+	exec   *flow.Execution
 }
 
 func (*inspectionPanicError) Error() string { return "error inspection" }
@@ -520,12 +521,12 @@ func TestRuntimeErrorInspectionPanicIsContained(t *testing.T) {
 		store := durable.NewMemoryStore()
 		g := recoveryGraph(t, "error-inspection")
 		cause := &inspectionPanicError{method: method}
-		recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { return cause }))
+		recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { return cause }))
 		opts := recoveryOptions("run")
-		opts.BeforeStart = func(e *pulse.Execution) error { cause.exec = e; return nil }
-		e, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(ctx, g, pulse.Inputs{}, opts)
+		opts.BeforeStart = func(e *flow.Execution) error { cause.exec = e; return nil }
+		e, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(ctx, g, flow.Inputs{}, opts)
 		r := recoveryRecord(t, store, "run")
-		if err == nil || !strings.Contains(err.Error(), "panic") || e.Snapshot().Graph.Status != pulse.GraphStatusFailed || len(r.Attempts) != 1 || len(r.Scopes[r.RootScope].Nodes) != 0 {
+		if err == nil || !strings.Contains(err.Error(), "panic") || e.Snapshot().Graph.Status != flow.GraphStatusFailed || len(r.Attempts) != 1 || len(r.Scopes[r.RootScope].Nodes) != 0 {
 			t.Fatalf("inspection panic escaped node failure: err=%v attempts=%+v", err, r.Attempts)
 		}
 		for _, attempt := range r.Attempts {
@@ -558,13 +559,13 @@ func TestRuntimeRunIDPreflightPreservesStoreFailures(t *testing.T) {
 					rt := recoveryRuntime(t, store, durable.NewCodecs())
 					g := recoveryGraph(t, "backend-failure")
 					var body atomic.Int32
-					recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { body.Add(1); return nil }))
-					var execution *pulse.Execution
+					recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+					var execution *flow.Execution
 					var err error
 					if action == "Run" {
-						execution, err = rt.Run(context.Background(), g, pulse.Inputs{}, recoveryOptions("运行/α"))
+						execution, err = rt.Run(context.Background(), g, flow.Inputs{}, recoveryOptions("运行/α"))
 					} else {
-						execution, err = rt.Resume(context.Background(), g, pulse.Inputs{}, recoveryOptions("运行/α"))
+						execution, err = rt.Resume(context.Background(), g, flow.Inputs{}, recoveryOptions("运行/α"))
 					}
 					checkRecoveryFailure(t, err, cause)
 					if execution != nil || body.Load() != 0 || store.acquires.Load() != 1 {
@@ -603,12 +604,12 @@ func TestRuntimeRunOptionsValidationPrecedesStore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g, err := pulse.New("run-id-validation", "身份参数校验")
+			g, err := flow.New("run-id-validation", "身份参数校验")
 			if err != nil {
 				t.Fatal(err)
 			}
 			var body atomic.Int32
-			if err := g.Add(pulse.NewNode("work", "合法身份运行", nil, nil, func(*pulse.RunCtx) error {
+			if err := g.Add(flow.NewNode("work", "合法身份运行", nil, nil, func(*flow.RunCtx) error {
 				body.Add(1)
 				return nil
 			})); err != nil {
@@ -620,13 +621,13 @@ func TestRuntimeRunOptionsValidationPrecedesStore(t *testing.T) {
 					{RunID: "version-validation", Version: text},
 				} {
 					for _, resume := range []bool{false, true} {
-						var e *pulse.Execution
+						var e *flow.Execution
 						if resume {
-							e, err = rt.Resume(context.Background(), g, pulse.Inputs{}, opts)
+							e, err = rt.Resume(context.Background(), g, flow.Inputs{}, opts)
 						} else {
-							e, err = rt.Run(context.Background(), g, pulse.Inputs{}, opts)
+							e, err = rt.Run(context.Background(), g, flow.Inputs{}, opts)
 						}
-						var reliable *pulse.CheckpointError
+						var reliable *pulseerrors.CheckpointError
 						if err == nil || e != nil || errors.As(err, &reliable) || counted.calls.Load() != 0 || body.Load() != 0 {
 							t.Fatalf("invalid run ID=%q version=%q: Resume=%t e=%v err=%v acquire=%d body=%d", opts.RunID, opts.Version, resume, e, err, counted.calls.Load(), body.Load())
 						}
@@ -637,10 +638,10 @@ func TestRuntimeRunOptionsValidationPrecedesStore(t *testing.T) {
 			versions := []string{"业务版本/α", "not semver", "\x00/版本/\ufffd"}
 			for _, version := range versions {
 				opts := durable.RunOptions{RunID: "订单-世界-😀/" + version, Version: version}
-				if _, err := rt.Run(context.Background(), g, pulse.Inputs{}, opts); err != nil {
+				if _, err := rt.Run(context.Background(), g, flow.Inputs{}, opts); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts); err != nil {
+				if _, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts); err != nil {
 					t.Fatal(err)
 				}
 			}

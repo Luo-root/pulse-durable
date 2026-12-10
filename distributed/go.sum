@@ -1,5 +1,7 @@
 github.com/Luo-root/pulse v0.5.2 h1:qxIYwx4j/vIPEgFQrwJrgAe6FCqblyGlVvEvGJkNHSQ=
 github.com/Luo-root/pulse v0.5.2/go.mod h1:DPHAayLFyqLJujcrkzRnmhKwGQCzArW7aQ1330y/bu0=
+github.com/Luo-root/pulse v0.5.3-0.20261210130735-b6a8c0962c4c h1:06C8FZvk5cnbTP+3pAWyTcynYMyWibVeFEdYdxwzlm8=
+github.com/Luo-root/pulse v0.5.3-0.20261210130735-b6a8c0962c4c/go.mod h1:DPHAayLFyqLJujcrkzRnmhKwGQCzArW7aQ1330y/bu0=
 github.com/Luo-root/pulse-durable v0.1.1-0.20261029022550-ce30b655d639 h1:DzEhlTOJbqpzVVKNiTFWsvxeGjH94zHdD7h06QsjU8U=
 github.com/Luo-root/pulse-durable v0.1.1-0.20261029022550-ce30b655d639/go.mod h1:Koy8Q6UFP+925ydpZQ6cEiTG+h/XD+F6CIotlx+013g=
 github.com/Luo-root/pulse-durable v0.1.1-0.20261103072421-d01fdac67b4f h1:IRGkPBhtfJ8CkeWJs3b2bmNeEK9Xgprl0oaXXCaDhFc=
@@ -10,6 +12,8 @@ github.com/Luo-root/pulse-durable v0.1.1-0.20261108190923-190e39a886ae h1:uF9k0k
 github.com/Luo-root/pulse-durable v0.1.1-0.20261108190923-190e39a886ae/go.mod h1:hf4m5xNjowll0LEhZA4zHXvU/Dv7SiS1ZCWFNJXZeQg=
 github.com/Luo-root/pulse-durable v0.1.1-0.20261114115406-5568d30f2101 h1:IKycD7348fLghpGo5LCIbzMVxs8UTe4mI6rn9Nr237U=
 github.com/Luo-root/pulse-durable v0.1.1-0.20261114115406-5568d30f2101/go.mod h1:hf4m5xNjowll0LEhZA4zHXvU/Dv7SiS1ZCWFNJXZeQg=
+github.com/Luo-root/pulse-durable v0.1.1-0.20261210105757-12e37e1e443a h1:B09RuhDdT0sJfFBCruT556anjAkXcFgD195w5G1gVB8=
+github.com/Luo-root/pulse-durable v0.1.1-0.20261210105757-12e37e1e443a/go.mod h1:fvSLV1IP9lFl6uvz144Tbd/p42gscSxTfvNbto1T18Y=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
