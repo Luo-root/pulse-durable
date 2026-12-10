@@ -405,12 +405,19 @@ func TestSharedRestoreFailureAcrossProcesses(t *testing.T) {
 	}
 }
 
+const cancelChildBeforeWrite = "cancel-child-before-write"
+
 // 取消已恢复子节点后，挂载必须仍可恢复。宿主仅在
 // 健康恢复时消费并显式 Ack 原始尾部。
 func TestNestedRestoredCancellationAcrossProcesses(t *testing.T) {
-	for _, scenario := range []string{"healthy", "cancel-child", "cancel-root"} {
+	for _, scenario := range []string{"healthy", "cancel-child", "cancel-root", "cancel-root-before-write", cancelChildBeforeWrite} {
 		t.Run(scenario, func(t *testing.T) {
+			// Durable 固定的 Pulse 依赖早于共享 Open 的定向取消。
+			if scenario == cancelChildBeforeWrite && os.Getenv("PULSE_TEST_TARGETED_OPEN") != "1" {
+				t.Skip("set PULSE_TEST_TARGETED_OPEN=1 with a Pulse checkout that supports targeted Open cancellation")
+			}
 			dir, name := t.TempDir(), "nested-restore-"+scenario
+			beforeWrite := strings.HasSuffix(scenario, "-before-write")
 			if err := streamRecoveryProcess(t, dir, name, "seed"); err != nil {
 				t.Fatalf("seed: %v", err)
 			}
@@ -421,7 +428,7 @@ func TestNestedRestoredCancellationAcrossProcesses(t *testing.T) {
 			}
 			for id, attempt := range before.Attempts {
 				want := durable.AttemptActive
-				if attempt.NodeID == "source" {
+				if attempt.NodeID == "source" || (beforeWrite && attempt.NodeID == "hold") {
 					want = durable.AttemptConfirmed
 				}
 				if attempt.Index != 1 || attempt.Limit != 1 || attempt.State != want {
@@ -446,8 +453,16 @@ func TestNestedRestoredCancellationAcrossProcesses(t *testing.T) {
 				}
 				t.Logf("record phase=%s %s", phase, encoded)
 				canceled := phase == "resume" && scenario != "healthy"
+				if canceled && beforeWrite {
+					assertNestedRestoredTail(t, after, 1, 1)
+					if !reflect.DeepEqual(after, before) || callCount(dir, "source") != 1 {
+						t.Errorf("cancel before write changed the authoritative record or reran the source: revision %d -> %d", before.Revision, after.Revision)
+					}
+					before = after
+					continue
+				}
 				generation, pending := uint64(2), 0
-				if phase == "recover" {
+				if phase == "recover" && !beforeWrite {
 					generation = 3
 				}
 				if canceled {
@@ -518,10 +533,11 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
 		t.Fatal(err)
 	}
-	holdStarted, sourceFinished := make(chan struct{}), make(chan struct{})
+	beforeWrite := strings.HasSuffix(scenario, "-before-write")
+	sendReady, sourceFinished := make(chan struct{}), make(chan struct{})
 	if err := pulse.ProduceStream(child, "source", "confirmed tail", inside, func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
 		select {
-		case <-holdStarted:
+		case <-sendReady:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -530,9 +546,13 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	}, pulse.WithBuffer(1), pulse.WithStreamSource("nested/7", true)); err != nil {
 		t.Fatal(err)
 	}
-	canceled := phase == "seed" || (phase == "resume" && scenario != "nested-restore-healthy")
+	canceled := phase == "seed" || (phase == "resume" && scenario != "healthy")
 	if err := child.Add(pulse.NewNode("hold", "keep mount active", nil, nil, func(rc *pulse.RunCtx) error {
-		close(holdStarted)
+		// 先确认 hold，避免写前取消时 OpenAttempt 与共享 Open 争用记录锁。
+		if beforeWrite && phase == "seed" {
+			return nil
+		}
+		close(sendReady)
 		if canceled {
 			<-rc.Context().Done()
 			// 已恢复源必须先锁存结果，此活跃节点才能
@@ -558,7 +578,12 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	if err := pulse.Sub(root, "mount", "live child", []pulse.SubBind{pulse.Out(inside, outside)}, child); err != nil {
 		t.Fatal(err)
 	}
-	store := &sharedRestoreStore{Store: fs, outer: ctx, entered: make(chan context.Context, 1), reply: make(chan struct{}), settled: make(chan struct{}), committed: scenario == "nested-restore-cancel-root", success: true}
+	// 已提交场景先完成 FileStore Apply，再暂停向 Open 返回确认。
+	store := &sharedRestoreStore{
+		Store: fs, outer: ctx,
+		entered: make(chan context.Context, 1), reply: make(chan struct{}), settled: make(chan struct{}),
+		committed: canceled && !beforeWrite, success: true,
+	}
 	var release sync.Once
 	defer release.Do(func() { close(store.reply) })
 	var backend durable.Store = fs
@@ -596,7 +621,7 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 						err = fmt.Errorf("original tail=%d sequence=%d", delivery.Value, delivery.Sequence)
 					}
 					// 已完成的健康对照组已经消费其尾部。
-					if phase == "recover" && scenario == "nested-restore-healthy" {
+					if phase == "recover" && scenario == "healthy" {
 						if err == io.EOF {
 							reader <- nil
 							return
@@ -619,6 +644,9 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 			}
 		},
 		Finished: func(site pulse.Site, node string, reason pulse.NodeFinishReason, err error) {
+			if beforeWrite && phase == "seed" && site.Path == "mount" && node == "hold" && reason == pulse.NodeCompleted && err == nil {
+				close(sendReady)
+			}
 			if site.Path == "mount" && node == "source" {
 				close(sourceFinished)
 				sourceEvents <- finish{reason, err}
@@ -664,7 +692,7 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	waited := make(chan error, 1)
 	go func() { waited <- execution.Wait() }()
 	if canceled {
-		if scenario == "nested-restore-cancel-child" {
+		if scenario == "cancel-child" || scenario == cancelChildBeforeWrite {
 			nested.Cancel()
 		} else {
 			execution.Cancel()
@@ -672,6 +700,13 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 		source := sharedRestoreAwait(t, ctx, sourceEvents)
 		if source.reason != pulse.NodeCanceled || !errors.Is(source.err, context.Canceled) {
 			t.Errorf("restored source cancellation: reason=%s err=%v", source.reason, source.err)
+		}
+		if beforeWrite {
+			// 放行后由真实 FileStore 检查已取消的上下文。
+			sharedRestoreAwait(t, ctx, saveCtx.Done())
+			if saveCtx.Err() != context.Canceled || execution.Context().Err() != context.Canceled {
+				t.Fatalf("want canceled Open control and root business contexts: Open=%v root=%v", saveCtx.Err(), execution.Context().Err())
+			}
 		}
 		for name, done := range map[string]<-chan error{"Runtime": result, "Wait": waited} {
 			select {
@@ -687,10 +722,18 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	final := sharedRestoreAwait(t, ctx, waited)
 	graph := sharedRestoreAwait(t, ctx, graphEvents)
 	snapshot := execution.Snapshot()
-	var checkpoint *pulse.CheckpointError
 	wantStatus, wantReason := pulse.GraphStatusCompleted, pulse.NodeCompleted
-	if canceled {
+	wantSaved := true
+	if beforeWrite {
+		wantStatus, wantReason = pulse.GraphStatusFailed, pulse.NodeFailed
+		wantSaved = false
+		var checkpoint, runtimeCheckpoint *pulse.CheckpointError
+		if !errors.As(final, &checkpoint) || checkpoint.Operation != "open stream" || !errors.Is(checkpoint, context.Canceled) || !errors.As(runErr, &runtimeCheckpoint) || runtimeCheckpoint != checkpoint {
+			t.Errorf("canceled Open: Wait=%v, Resume=%v, want the same open stream CheckpointError wrapping context.Canceled", final, runErr)
+		}
+	} else if canceled {
 		wantStatus, wantReason = pulse.GraphStatusCanceled, pulse.NodeCanceled
+		var checkpoint *pulse.CheckpointError
 		if !errors.Is(runErr, context.Canceled) || errors.As(runErr, &checkpoint) {
 			t.Errorf("cancel-only result=%v checkpoint=%t", runErr, checkpoint != nil)
 		}
@@ -705,7 +748,7 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 			t.Errorf("healthy restored source: reason=%s err=%v", source.reason, source.err)
 		}
 	}
-	if snapshot.Graph.Status != wantStatus || graph.reason != wantReason || !errors.Is(runErr, final) || execution.Wait() != final || execution.Err() != final || snapshot.Graph.Err != final || graph.err != final || store.earlyClose.Load() || !store.closed.Load() || !store.succeeded.Load() {
+	if snapshot.Graph.Status != wantStatus || graph.reason != wantReason || !errors.Is(runErr, final) || execution.Wait() != final || execution.Err() != final || snapshot.Graph.Err != final || graph.err != final || store.earlyClose.Load() || !store.closed.Load() || store.succeeded.Load() != wantSaved {
 		t.Errorf("Save/Wait/Runtime/Session disagree: status=%s want=%s GraphFinished=%s err=%v final=%v earlyClose=%t closed=%t Save_succeeded=%t", snapshot.Graph.Status, wantStatus, graph.reason, runErr, final, store.earlyClose.Load(), store.closed.Load(), store.succeeded.Load())
 	}
 	t.Logf("admitted Save succeeded=%t and joined; source_before_reply=%t root_status=%s source_calls=%d", store.succeeded.Load(), canceled, snapshot.Graph.Status, callCount(dir, "source"))
@@ -1352,8 +1395,8 @@ func TestStreamRecoveryProcessHelper(t *testing.T) {
 		sharedRestoreFailureProcess(t, store, dir, scenario, phase)
 		return
 	}
-	if strings.HasPrefix(scenario, "nested-restore-") {
-		nestedRestoredCancellationProcess(t, store, dir, scenario, phase)
+	if nestedScenario, ok := strings.CutPrefix(scenario, "nested-restore-"); ok {
+		nestedRestoredCancellationProcess(t, store, dir, nestedScenario, phase)
 		return
 	}
 	if strings.HasPrefix(scenario, "fork-wait-") {
