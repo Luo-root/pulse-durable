@@ -21,6 +21,8 @@ go mod init example.com/durable-quickstart
 go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
 ```
 
+升级已有应用时，先用旧记录的副本验证 `Resume`。Pulse 类型移入 `core/flow` 后，使用此类类型作为泛型参数的业务键可能有不同的定义指纹，例如 `Payload[pulse.Site]`。即使业务版本、输入及 Codec 相同，`Resume` 也会对指纹不匹配的记录返回 `ErrConflict`。保留原记录及对应的二进制和配置，以便恢复受影响的运行。 [旧记录兼容性跟踪 #163](https://github.com/Luo-root/pulse-durable/issues/163)
+
 要验证当前 SQLite、PostgreSQL 或 Distributed 源码，将应用、Durable 根模块及所需的子模块纳入同一 `go.work`。各子模块的 `go.mod` 记录独立构建所用的 Pulse 和 Durable 依赖。工作区命令见[贡献指南](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)。
 
 ### 旧开发版本

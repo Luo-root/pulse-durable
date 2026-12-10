@@ -21,6 +21,8 @@ go mod init example.com/durable-quickstart
 go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
 ```
 
+When upgrading an existing application, verify `Resume` on a copy of its old records first. Pulse types moved into `core/flow`, so keys with one of those types as a generic argument, such as `Payload[pulse.Site]`, may yield a different definition fingerprint. `Resume` returns `ErrConflict` for a mismatched fingerprint even when the business version, inputs, and codecs are the same. Keep the old records and their matching binary and configuration to recover affected runs. [Old-record compatibility #163](https://github.com/Luo-root/pulse-durable/issues/163)
+
 To validate current SQLite, PostgreSQL, or Distributed source, put the application, the Durable root module, and the needed submodule in the same `go.work`. Each submodule's `go.mod` records the Pulse and Durable dependencies used by standalone builds. Follow the workspace commands in [Contributing](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md).
 
 ### Earlier development versions
