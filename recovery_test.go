@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -17,45 +18,45 @@ func TestPreflightRejectsMissingCodecAndChannelsBeforeBusiness(t *testing.T) {
 			type unregistered struct{ N int }
 			g := testGraph(t, "graph")
 			var body atomic.Int32
-			testAdd(t, g, pulse.NewNode("business", "", nil, nil, func(*pulse.RunCtx) error { body.Add(1); return nil }))
-			key := pulse.NewKey[unregistered]("unregistered")
+			testAdd(t, g, flow.NewNode("business", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+			key := flow.NewKey[unregistered]("unregistered")
 			switch mode {
 			case "unused-input", "pass-through":
-				if err := g.DeclareInput(pulse.NewPort(key)); err != nil {
+				if err := g.DeclareInput(flow.NewPort(key)); err != nil {
 					t.Fatal(err)
 				}
 				if mode == "pass-through" {
-					if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
+					if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
 						t.Fatal(err)
 					}
 				}
 			case "output":
-				testAdd(t, g, pulse.NewNode("source", "", nil, pulse.Provides(key), func(rc *pulse.RunCtx) error { body.Add(1); return pulse.Set(rc, key, unregistered{}) }))
-				if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
+				testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, key, unregistered{}) }))
+				if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
 					t.Fatal(err)
 				}
 			case "channel":
-				channel := pulse.NewKey[chan int]("channel")
-				if err := g.DeclareInput(pulse.NewPort(channel)); err != nil {
+				channel := flow.NewKey[chan int]("channel")
+				if err := g.DeclareInput(flow.NewPort(channel)); err != nil {
 					t.Fatal(err)
 				}
 			case "child-input":
 				child := testGraph(t, "child")
-				if err := child.DeclareInput(pulse.NewPort(key)); err != nil {
+				if err := child.DeclareInput(flow.NewPort(key)); err != nil {
 					t.Fatal(err)
 				}
-				valid := pulse.NewKey[int]("valid")
-				bridge := pulse.NewKey[int]("bridge")
-				testAdd(t, child, pulse.NewNode("source", "", nil, pulse.Provides(valid), func(rc *pulse.RunCtx) error { body.Add(1); return pulse.Set(rc, valid, 1) }))
-				if err := child.DeclareOutput(pulse.NewPort(valid)); err != nil {
+				valid := flow.NewKey[int]("valid")
+				bridge := flow.NewKey[int]("bridge")
+				testAdd(t, child, flow.NewNode("source", "", nil, flow.Provides(valid), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, valid, 1) }))
+				if err := child.DeclareOutput(flow.NewPort(valid)); err != nil {
 					t.Fatal(err)
 				}
-				if err := pulse.Sub(g, "mount", "", []pulse.SubBind{pulse.Out(valid, bridge)}, child); err != nil {
+				if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(valid, bridge)}, child); err != nil {
 					t.Fatal(err)
 				}
 			}
 			store := NewMemoryStore()
-			if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, pulse.Inputs{}, testOptions("run")); err == nil {
+			if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 				t.Fatal("unsafe schema accepted")
 			}
 			if body.Load() != 0 {
@@ -75,23 +76,23 @@ func TestPreflightRejectsMissingCodecAndChannelsBeforeBusiness(t *testing.T) {
 
 func TestResumeRejectsInputVersionDefinitionAndCodecDrift(t *testing.T) {
 	type value int
-	input, output := pulse.NewKey[value]("in"), pulse.NewKey[value]("out")
+	input, output := flow.NewKey[value]("in"), flow.NewKey[value]("out")
 	var calls atomic.Int32
-	makeGraph := func(description string) *pulse.Graph {
+	makeGraph := func(description string) *flow.Graph {
 		g := testGraph(t, "graph")
-		if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
+		if err := g.DeclareInput(flow.NewPort(input)); err != nil {
 			t.Fatal(err)
 		}
-		if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
+		if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, g, pulse.NewNode("work", description, pulse.Requires(input), pulse.Provides(output), func(rc *pulse.RunCtx) error {
+		testAdd(t, g, flow.NewNode("work", description, flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 			calls.Add(1)
-			v, err := pulse.Get(rc, input)
+			v, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, output, v)
+			return flow.Set(rc, output, v)
 		}))
 		return g
 	}
@@ -105,15 +106,15 @@ func TestResumeRejectsInputVersionDefinitionAndCodecDrift(t *testing.T) {
 	g := makeGraph("original")
 	store := NewMemoryStore()
 	rt := testRuntime(t, store, makeCodecs("value", "1"))
-	var in pulse.Inputs
-	if err := pulse.Seed(&in, input, value(1)); err != nil {
+	var in flow.Inputs
+	if err := flow.Seed(&in, input, value(1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rt.Run(context.Background(), g, in, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
-	var changed pulse.Inputs
-	if err := pulse.Seed(&changed, input, value(2)); err != nil {
+	var changed flow.Inputs
+	if err := flow.Seed(&changed, input, value(2)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rt.Resume(context.Background(), g, changed, testOptions("run")); !errors.Is(err, ErrConflict) {
@@ -147,11 +148,11 @@ func TestCorruptRecordsFailBeforeEventsOrBusiness(t *testing.T) {
 			store := NewMemoryStore()
 			rt := testRuntime(t, store, NewCodecs())
 			g := testGraph(t, "graph")
-			first, last := pulse.NewKey[int]("first"), pulse.NewKey[int]("last")
+			first, last := flow.NewKey[int]("first"), flow.NewKey[int]("last")
 			var body, observations, events atomic.Int32
-			testAdd(t, g, pulse.NewNode("first", "", nil, pulse.Provides(first), func(rc *pulse.RunCtx) error { body.Add(1); return pulse.Set(rc, first, 1) }))
-			testAdd(t, g, pulse.NewNode("last", "", pulse.Requires(first), pulse.Provides(last), func(rc *pulse.RunCtx) error { body.Add(1); return pulse.Set(rc, last, 2) }))
-			if _, err := rt.Run(context.Background(), g, pulse.Inputs{}, testOptions("run")); err != nil {
+			testAdd(t, g, flow.NewNode("first", "", nil, flow.Provides(first), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, first, 1) }))
+			testAdd(t, g, flow.NewNode("last", "", flow.Requires(first), flow.Provides(last), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, last, 2) }))
+			if _, err := rt.Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err != nil {
 				t.Fatal(err)
 			}
 			rewriteRecord(t, store, "run", func(r *RunRecord) {
@@ -195,8 +196,8 @@ func TestCorruptRecordsFailBeforeEventsOrBusiness(t *testing.T) {
 			})
 			opts := testOptions("run")
 			opts.OnEvent = func(Event) error { events.Add(1); return nil }
-			opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{GraphStarted: func(pulse.Site) { observations.Add(1) }})}
-			if _, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts); err == nil {
+			opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{GraphStarted: func(flow.Site) { observations.Add(1) }})}
+			if _, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts); err == nil {
 				t.Fatal("corruption accepted")
 			}
 			if body.Load() != 2 || observations.Load() != 0 || events.Load() != 0 {
@@ -206,14 +207,14 @@ func TestCorruptRecordsFailBeforeEventsOrBusiness(t *testing.T) {
 	}
 }
 
-func childChain(t *testing.T, calls *[3]atomic.Int32) (*pulse.Graph, pulse.Key[int]) {
+func childChain(t *testing.T, calls *[3]atomic.Int32) (*flow.Graph, flow.Key[int]) {
 	t.Helper()
-	child := testGraph(t, "child", pulse.WithoutAspects())
-	one, two, three := pulse.NewKey[int]("one"), pulse.NewKey[int]("two"), pulse.NewKey[int]("three")
-	testAdd(t, child, pulse.NewNode("C1", "", nil, pulse.Provides(one), func(rc *pulse.RunCtx) error { calls[0].Add(1); return pulse.Set(rc, one, 1) }))
-	testAdd(t, child, pulse.NewNode("C2", "", pulse.Requires(one), pulse.Provides(two), func(rc *pulse.RunCtx) error { calls[1].Add(1); return pulse.Set(rc, two, 2) }))
-	testAdd(t, child, pulse.NewNode("C3", "", pulse.Requires(two), pulse.Provides(three), func(rc *pulse.RunCtx) error { calls[2].Add(1); return pulse.Set(rc, three, 3) }))
-	if err := child.DeclareOutput(pulse.NewPort(three)); err != nil {
+	child := testGraph(t, "child", flow.WithoutAspects())
+	one, two, three := flow.NewKey[int]("one"), flow.NewKey[int]("two"), flow.NewKey[int]("three")
+	testAdd(t, child, flow.NewNode("C1", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error { calls[0].Add(1); return flow.Set(rc, one, 1) }))
+	testAdd(t, child, flow.NewNode("C2", "", flow.Requires(one), flow.Provides(two), func(rc *flow.RunCtx) error { calls[1].Add(1); return flow.Set(rc, two, 2) }))
+	testAdd(t, child, flow.NewNode("C3", "", flow.Requires(two), flow.Provides(three), func(rc *flow.RunCtx) error { calls[2].Add(1); return flow.Set(rc, three, 3) }))
+	if err := child.DeclareOutput(flow.NewPort(three)); err != nil {
 		t.Fatal(err)
 	}
 	return child, three
@@ -225,11 +226,11 @@ func TestChildScopesRecoverPartialAndParentUnconfirmed(t *testing.T) {
 			var calls [3]atomic.Int32
 			child, output := childChain(t, &calls)
 			parent := testGraph(t, "parent")
-			bridged := pulse.NewKey[int]("bridged")
-			if err := pulse.Sub(parent, "mount", "", []pulse.SubBind{pulse.Out(output, bridged)}, child); err != nil {
+			bridged := flow.NewKey[int]("bridged")
+			if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(output, bridged)}, child); err != nil {
 				t.Fatal(err)
 			}
-			if err := parent.DeclareOutput(pulse.NewPort(bridged)); err != nil {
+			if err := parent.DeclareOutput(flow.NewPort(bridged)); err != nil {
 				t.Fatal(err)
 			}
 			store := &faultStore{Store: NewMemoryStore(), after: interrupt == "C2", failure: errors.New("stop at checkpoint"), match: func(r RunRecord) bool {
@@ -239,7 +240,7 @@ func TestChildScopesRecoverPartialAndParentUnconfirmed(t *testing.T) {
 				return recordHasNode(r, "child", "C2")
 			}}
 			rt := testRuntime(t, store, NewCodecs())
-			if _, err := rt.Run(context.Background(), parent, pulse.Inputs{}, testOptions("run")); err == nil {
+			if _, err := rt.Run(context.Background(), parent, flow.Inputs{}, testOptions("run")); err == nil {
 				t.Fatal("fault not observed")
 			}
 			before := readRecord(t, store, "run")
@@ -257,7 +258,7 @@ func TestChildScopesRecoverPartialAndParentUnconfirmed(t *testing.T) {
 				}
 				return nil
 			}
-			e, err := rt.Resume(context.Background(), parent, pulse.Inputs{}, opts)
+			e, err := rt.Resume(context.Background(), parent, flow.Inputs{}, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -273,8 +274,8 @@ func TestChildScopesRecoverPartialAndParentUnconfirmed(t *testing.T) {
 			if events.Load() != wantEvents {
 				t.Fatalf("restored child events: %d", events.Load())
 			}
-			value, state, err := pulse.ReadOutput(e, bridged)
-			if value != 3 || state != pulse.SlotStateReady || err != nil {
+			value, state, err := flow.ReadOutput(e, bridged)
+			if value != 3 || state != flow.SlotStateReady || err != nil {
 				t.Fatalf("bridge: %v %v %v", value, state, err)
 			}
 			after := readRecord(t, store, "run")
@@ -289,9 +290,9 @@ func TestParentRetryFailedScopeCannotReviveChildRecords(t *testing.T) {
 	var calls [3]atomic.Int32
 	child, output := childChain(t, &calls)
 	parent := testGraph(t, "parent")
-	bridged := pulse.NewKey[int]("bridged")
+	bridged := flow.NewKey[int]("bridged")
 	var wrappers atomic.Int32
-	outerFailure := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	outerFailure := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		if err := next(rc); err != nil {
 			return err
 		}
@@ -300,12 +301,12 @@ func TestParentRetryFailedScopeCannotReviveChildRecords(t *testing.T) {
 		}
 		return nil
 	}
-	if err := pulse.Sub(parent, "mount", "", []pulse.SubBind{pulse.Out(output, bridged)}, child, pulse.Retry(2, 0), outerFailure); err != nil {
+	if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(output, bridged)}, child, flow.Retry(2, 0), outerFailure); err != nil {
 		t.Fatal(err)
 	}
 	store := NewMemoryStore()
 	rt := testRuntime(t, store, NewCodecs())
-	if _, err := rt.Run(context.Background(), parent, pulse.Inputs{}, testOptions("run")); err != nil {
+	if _, err := rt.Run(context.Background(), parent, flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 	for i := range calls {
@@ -326,7 +327,7 @@ func TestParentRetryFailedScopeCannotReviveChildRecords(t *testing.T) {
 	if !failedScope {
 		t.Fatal("old failed child scope disappeared or remained active")
 	}
-	if _, err := rt.Resume(context.Background(), parent, pulse.Inputs{}, testOptions("run")); err != nil {
+	if _, err := rt.Resume(context.Background(), parent, flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 	for i := range calls {
@@ -339,32 +340,32 @@ func TestParentRetryFailedScopeCannotReviveChildRecords(t *testing.T) {
 func TestResumeFailedRootStopsBeforeRestoreOrStart(t *testing.T) {
 	store := NewMemoryStore()
 	g := testGraph(t, "failed-root")
-	output := pulse.NewKey[int]("out")
-	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
+	output := flow.NewKey[int]("out")
+	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
 		t.Fatal(err)
 	}
 	var body, events, starts atomic.Int32
-	testAdd(t, g, pulse.NewNode("work", "", nil, pulse.Provides(output), func(*pulse.RunCtx) error {
+	testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(output), func(*flow.RunCtx) error {
 		body.Add(1)
 		return errors.New("final business failure")
 	}))
 	rt, opts := testRuntime(t, store, NewCodecs()), testOptions("run")
-	if _, err := rt.Run(context.Background(), g, pulse.Inputs{}, opts); err == nil {
+	if _, err := rt.Run(context.Background(), g, flow.Inputs{}, opts); err == nil {
 		t.Fatal("business failure lost")
 	}
 	before := readRecord(t, store, "run")
 	opts.OnEvent = func(Event) error { events.Add(1); return nil }
-	opts.BeforeStart = func(*pulse.Execution) error { starts.Add(1); return nil }
-	opts.ExecOptions = []pulse.ExecOption{pulse.WithExecObserver(pulse.ObserverFunc{GraphStarted: func(pulse.Site) { starts.Add(1) }})}
+	opts.BeforeStart = func(*flow.Execution) error { starts.Add(1); return nil }
+	opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{GraphStarted: func(flow.Site) { starts.Add(1) }})}
 	for i := 0; i < 2; i++ {
-		e, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts)
-		var signal *pulse.CheckpointScopeFailure
-		var checkpoint *pulse.CheckpointError
+		e, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts)
+		var signal *pulseerrors.CheckpointScopeFailure
+		var checkpoint *pulseerrors.CheckpointError
 		if !errors.As(err, &signal) || signal.Scope != before.RootScope || errors.As(err, &checkpoint) ||
-			e == nil || e.Snapshot().Graph.Status != pulse.GraphStatusPending || events.Load() != 0 || starts.Load() != 0 || body.Load() != 1 {
+			e == nil || e.Snapshot().Graph.Status != flow.GraphStatusPending || events.Load() != 0 || starts.Load() != 0 || body.Load() != 1 {
 			t.Fatalf("failed root invented Start/restore/retry: err=%v execution=%v", err, e != nil)
 		}
-		if _, state, err := pulse.ReadOutput(e, output); err == nil || state != "" {
+		if _, state, err := flow.ReadOutput(e, output); err == nil || state != "" {
 			t.Fatal("unstarted execution exposed output")
 		}
 		if !reflect.DeepEqual(before, readRecord(t, store, "run")) {
@@ -398,16 +399,16 @@ func TestLegacyFailedStreamValidationPrecedesRepair(t *testing.T) {
 			store := NewMemoryStore()
 			installMemoryFixtureLocked(store, stored)
 			g := testGraph(t, "streams")
-			input, output, value := pulse.NewKey[pulse.Stream[int]]("input"), pulse.NewKey[pulse.Stream[int]]("output"), pulse.NewKey[int]("value")
+			input, output, value := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output"), flow.NewKey[int]("value")
 			var calls atomic.Int32
-			body := func(*pulse.RunCtx) error { calls.Add(1); return nil }
-			testAdd(t, g, pulse.NewNode("source", "", nil, pulse.Provides(input), body))
-			testAdd(t, g, pulse.NewNode("processor", "", pulse.Requires(input), pulse.Deps(pulse.Provides(output), pulse.Provides(value)), body))
-			testAdd(t, g, pulse.NewNode("sink", "", pulse.Requires(output), nil, body))
+			body := func(*flow.RunCtx) error { calls.Add(1); return nil }
+			testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), body))
+			testAdd(t, g, flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(value)), body))
+			testAdd(t, g, flow.NewNode("sink", "", flow.Requires(output), nil, body))
 			var events atomic.Int32
-			opts := RunOptions{RunID: "run", Version: "1", OnEvent: func(Event) error { events.Add(1); return nil }, BeforeStart: func(*pulse.Execution) error { calls.Add(1); return nil }}
-			_, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, pulse.Inputs{}, opts)
-			var checkpoint *pulse.CheckpointError
+			opts := RunOptions{RunID: "run", Version: "1", OnEvent: func(Event) error { events.Add(1); return nil }, BeforeStart: func(*flow.Execution) error { calls.Add(1); return nil }}
+			_, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, flow.Inputs{}, opts)
+			var checkpoint *pulseerrors.CheckpointError
 			if corruption != "none" {
 				wantOperation := "validate restore"
 				if corruption == "partial-evidence" {
@@ -425,7 +426,7 @@ func TestLegacyFailedStreamValidationPrecedesRepair(t *testing.T) {
 					t.Fatal("rejected restore modified stored facts")
 				}
 			} else {
-				var signal *pulse.CheckpointScopeFailure
+				var signal *pulseerrors.CheckpointScopeFailure
 				if !errors.As(err, &signal) || errors.As(err, &checkpoint) {
 					t.Fatalf("legacy failure not restored: %v", err)
 				}
@@ -440,15 +441,15 @@ func TestLegacyFailedStreamValidationPrecedesRepair(t *testing.T) {
 func TestWholeChainOuterFailureDoesNotCommit(t *testing.T) {
 	store := NewMemoryStore()
 	g := testGraph(t, "graph")
-	key := pulse.NewKey[int]("output")
-	testAdd(t, g, pulse.NewNode("work", "", nil, pulse.Provides(key), func(rc *pulse.RunCtx) error { return pulse.Set(rc, key, 1) },
-		func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	key := flow.NewKey[int]("output")
+	testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) },
+		func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 			if err := next(rc); err != nil {
 				return err
 			}
 			return errors.New("outside failed")
 		}))
-	if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, pulse.Inputs{}, testOptions("run")); err == nil {
+	if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 		t.Fatal("outer failure lost")
 	}
 	r := readRecord(t, store, "run")
@@ -462,21 +463,21 @@ func TestRecoveryEventPanicIsRedactedAndStops(t *testing.T) {
 	rt := testRuntime(t, store, NewCodecs())
 	g := testGraph(t, "graph")
 	var calls atomic.Int32
-	testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { calls.Add(1); return nil }))
-	if _, err := rt.Run(context.Background(), g, pulse.Inputs{}, testOptions("run")); err != nil {
+	testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
+	if _, err := rt.Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 	opts := testOptions("run")
 	opts.OnEvent = func(Event) error { panic("secret") }
-	_, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts)
-	var checkpoint *pulse.CheckpointError
+	_, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts)
+	var checkpoint *pulseerrors.CheckpointError
 	if !errors.As(err, &checkpoint) || checkpoint.Err.Error() != "durable: recovery event callback panicked" {
 		t.Fatalf("callback panic: %v", err)
 	}
 	if calls.Load() != 1 {
 		t.Fatal("callback failure ran business")
 	}
-	if _, err := rt.Resume(context.Background(), g, pulse.Inputs{}, testOptions("run")); err != nil {
+	if _, err := rt.Resume(context.Background(), g, flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -489,9 +490,9 @@ func TestCodecDecodeWrongTypeFailsClosedAtCommit(t *testing.T) {
 	}
 	store := NewMemoryStore()
 	g := testGraph(t, "graph")
-	key := pulse.NewKey[int]("out")
-	testAdd(t, g, pulse.NewNode("work", "", nil, pulse.Provides(key), func(rc *pulse.RunCtx) error { return pulse.Set(rc, key, 1) }))
-	if _, err := testRuntime(t, store, codecs).Run(context.Background(), g, pulse.Inputs{}, testOptions("run")); err == nil {
+	key := flow.NewKey[int]("out")
+	testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) }))
+	if _, err := testRuntime(t, store, codecs).Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 		t.Fatal("nil scalar decode accepted")
 	}
 	if recordHasNode(readRecord(t, store, "run"), "graph", "work") {
@@ -530,8 +531,8 @@ func TestLoadErrorsAreNotNotFoundAndReleaseSession(t *testing.T) {
 			store := loadErrorStore{Store: base, err: errors.New("private record bytes"), panicLoad: panicLoad}
 			g := testGraph(t, "graph")
 			var calls atomic.Int32
-			testAdd(t, g, pulse.NewNode("business", "", nil, nil, func(*pulse.RunCtx) error { calls.Add(1); return nil }))
-			if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, pulse.Inputs{}, testOptions("run")); err == nil {
+			testAdd(t, g, flow.NewNode("business", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
+			if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 				t.Fatal("load error ignored")
 			}
 			if calls.Load() != 0 {
@@ -586,20 +587,20 @@ func TestResumeFixedFormatOneRecord(t *testing.T) {
 	}
 	store := NewMemoryStore()
 	installMemoryFixtureLocked(store, record)
-	g, err := pulse.New("legacy-format-one", "旧格式完整节点恢复")
+	g, err := flow.New("legacy-format-one", "旧格式完整节点恢复")
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := pulse.NewKey[int]("answer")
-	if err := g.DeclareOutput(pulse.NewPort(answer)); err != nil {
+	answer := flow.NewKey[int]("answer")
+	if err := g.DeclareOutput(flow.NewPort(answer)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, g, pulse.NewNode("source", "生成原始格式fixture", nil, pulse.Provides(answer), func(*pulse.RunCtx) error { t.Error("confirmed legacy source reran"); return nil }))
-	e, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, pulse.Inputs{}, RunOptions{RunID: record.RunID, Version: record.Version})
+	testAdd(t, g, flow.NewNode("source", "生成原始格式fixture", nil, flow.Provides(answer), func(*flow.RunCtx) error { t.Error("confirmed legacy source reran"); return nil }))
+	e, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, flow.Inputs{}, RunOptions{RunID: record.RunID, Version: record.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if value, state, err := pulse.ReadOutput(e, answer); err != nil || value != 42 || state != pulse.SlotStateReady {
+	if value, state, err := flow.ReadOutput(e, answer); err != nil || value != 42 || state != flow.SlotStateReady {
 		t.Fatalf("legacy value=%d state=%s err=%v", value, state, err)
 	}
 }

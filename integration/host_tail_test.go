@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestCompletedSourceHostTailAcrossProcessExit(t *testing.T) {
@@ -76,28 +77,28 @@ func TestHostTailProcessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, err := pulse.New("host-tail-process", "来源完成后宿主中断并跨进程确认尾部")
+	graph, err := flow.New("host-tail-process", "来源完成后宿主中断并跨进程确认尾部")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := pulse.NewKey[pulse.Stream[int]]("numbers")
-	if err := graph.DeclareOutput(pulse.NewPort(key)); err != nil {
+	key := flow.NewKey[flow.Stream[int]]("numbers")
+	if err := graph.DeclareOutput(flow.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.ProduceStream(graph, "source", "不可续读但可重建完成尾部", key, func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	if err := flow.ProduceStream(graph, "source", "不可续读但可重建完成尾部", key, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		logCall(dir, "source")
 		if err := writer.Send(1); err != nil {
 			return err
 		}
 		return writer.Send(2)
-	}, pulse.WithBuffer(2), pulse.WithStreamSource("host-tail/integers", false)); err != nil {
+	}, flow.WithBuffer(2), flow.WithStreamSource("host-tail/integers", false)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	reader := make(chan error, 1)
-	opts := durable.RunOptions{RunID: "stream-run", Version: "host-tail/1", BeforeStart: func(e *pulse.Execution) error {
-		subscription, err := pulse.SubscribeStream(e, key)
+	opts := durable.RunOptions{RunID: "stream-run", Version: "host-tail/1", BeforeStart: func(e *flow.Execution) error {
+		subscription, err := flow.SubscribeStream(e, key)
 		if err != nil {
 			return err
 		}
@@ -133,10 +134,10 @@ func TestHostTailProcessHelper(t *testing.T) {
 		return nil
 	}}
 	if phase == "run" {
-		if _, err := runtime.Run(ctx, graph, pulse.Inputs{}, opts); err == nil {
+		if _, err := runtime.Run(ctx, graph, flow.Inputs{}, opts); err == nil {
 			t.Fatal("unacknowledged host Wait succeeded")
 		}
-	} else if _, err := runtime.Resume(ctx, graph, pulse.Inputs{}, opts); err != nil {
+	} else if _, err := runtime.Resume(ctx, graph, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -152,10 +153,10 @@ func TestHostTailProcessHelper(t *testing.T) {
 	}
 }
 
-func receiveHostTail(ctx context.Context, subscription *pulse.StreamSubscription[int]) (pulse.Delivery[int], error) {
+func receiveHostTail(ctx context.Context, subscription *flow.StreamSubscription[int]) (flow.Delivery[int], error) {
 	for {
 		delivery, err := subscription.Receive(ctx)
-		if !errors.Is(err, pulse.ErrGraphNotStarted) {
+		if !errors.Is(err, pulseerrors.ErrGraphNotStarted) {
 			return delivery, err
 		}
 		select {

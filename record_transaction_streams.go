@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"sort"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // streamHeader 有意排除 Pending：消息使用独立键。
@@ -234,7 +234,7 @@ func (v streamView) firstPending() *StreamMessageRecord {
 	}
 	return first
 }
-func (s *runState) currentStreamView(tx *recordTransaction, record RunRecord, id pulse.CheckpointStreamID, active bool) (streamView, streamHeader, error) {
+func (s *runState) currentStreamView(tx *recordTransaction, record RunRecord, id flow.CheckpointStreamID, active bool) (streamView, streamHeader, error) {
 	v := streamView{tx: tx, base: record, key: streamKey(streamID(id))}
 	h, exists := v.header()
 	if err := s.checkCurrentStream(h.Stream, exists, id, active); err != nil {

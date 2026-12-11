@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func ExampleRuntime_Resume() {
@@ -18,48 +18,48 @@ func ExampleRuntime_Resume() {
 	if err != nil {
 		panic(err)
 	}
-	g, err := pulse.New("document", "中断后继续")
+	g, err := flow.New("document", "中断后继续")
 	if err != nil {
 		panic(err)
 	}
-	downloaded, result := pulse.NewKey[int]("downloaded"), pulse.NewKey[int]("result")
+	downloaded, result := flow.NewKey[int]("downloaded"), flow.NewKey[int]("result")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	downloadCalls, summaryCalls := 0, 0
 	interrupted := false
-	if err := g.Add(pulse.NewNode("download", "已确认成果不用重做", nil, pulse.Provides(downloaded), func(rc *pulse.RunCtx) error {
+	if err := g.Add(flow.NewNode("download", "已确认成果不用重做", nil, flow.Provides(downloaded), func(rc *flow.RunCtx) error {
 		downloadCalls++
-		return pulse.Set(rc, downloaded, 41)
+		return flow.Set(rc, downloaded, 41)
 	})); err != nil {
 		panic(err)
 	}
-	if err := g.Add(pulse.NewNode("summarize", "未确认步骤从头再进", pulse.Requires(downloaded), pulse.Provides(result), func(rc *pulse.RunCtx) error {
+	if err := g.Add(flow.NewNode("summarize", "未确认步骤从头再进", flow.Requires(downloaded), flow.Provides(result), func(rc *flow.RunCtx) error {
 		summaryCalls++
 		if !interrupted {
 			interrupted = true
 			cancel() // 确定下载检查点已确认、下游已进体之后，模拟宿主中断。
 			return rc.Context().Err()
 		}
-		v, err := pulse.Get(rc, downloaded)
+		v, err := flow.Get(rc, downloaded)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, v+1)
+		return flow.Set(rc, result, v+1)
 	})); err != nil {
 		panic(err)
 	}
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		panic(err)
 	}
 	options := durable.RunOptions{RunID: "document-123", Version: "business/1"}
-	if _, err := runtime.Run(ctx, g, pulse.Inputs{}, options); !errors.Is(err, context.Canceled) {
+	if _, err := runtime.Run(ctx, g, flow.Inputs{}, options); !errors.Is(err, context.Canceled) {
 		panic(err)
 	}
-	e, err := runtime.Resume(context.Background(), g, pulse.Inputs{}, options)
+	e, err := runtime.Resume(context.Background(), g, flow.Inputs{}, options)
 	if err != nil {
 		panic(err)
 	}
-	value, state, err := pulse.ReadOutput(e, result)
+	value, state, err := flow.ReadOutput(e, result)
 	if err != nil {
 		panic(err)
 	}
@@ -80,32 +80,32 @@ func ExampleRuntime_managedStream() {
 }
 
 func managedStreamExample() error {
-	graph, err := pulse.New("managed-example", "有界来源与显式消息状态")
+	graph, err := flow.New("managed-example", "有界来源与显式消息状态")
 	if err != nil {
 		return err
 	}
-	numbers := pulse.NewKey[pulse.Stream[int]]("numbers")
-	if err := pulse.ProduceStream(graph, "source", "按可靠位置继续", numbers,
-		func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	numbers := flow.NewKey[flow.Stream[int]]("numbers")
+	if err := flow.ProduceStream(graph, "source", "按可靠位置继续", numbers,
+		func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 			for next := int(writer.Position().Sequence) + 1; next <= 3; next++ {
 				if err := writer.SendAt(next, next); err != nil {
 					return err
 				}
 			}
 			return nil
-		}, pulse.WithBuffer(2), pulse.WithStreamSource("example/integers", true)); err != nil {
+		}, flow.WithBuffer(2), flow.WithStreamSource("example/integers", true)); err != nil {
 		return err
 	}
 	var total int
-	if err := pulse.ConsumeStream(graph, "sum", "显式状态与输入确认共同提交", numbers,
-		func(rc *pulse.RunCtx, value int) error {
-			previous, _, err := pulse.GetMessageState[int](rc, "sum")
+	if err := flow.ConsumeStream(graph, "sum", "显式状态与输入确认共同提交", numbers,
+		func(rc *flow.RunCtx, value int) error {
+			previous, _, err := flow.GetMessageState[int](rc, "sum")
 			if err != nil {
 				return err
 			}
 			total = previous + value
-			return pulse.SetMessageState(rc, "sum", total)
-		}, pulse.WithMessageHandling(pulse.WithMessageRetry(2, 0))); err != nil {
+			return flow.SetMessageState(rc, "sum", total)
+		}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0))); err != nil {
 		return err
 	}
 	// MemoryStore 只演示 API；真实退出/恢复测试使用 filestore 和独立进程。
@@ -113,7 +113,7 @@ func managedStreamExample() error {
 	if err != nil {
 		return err
 	}
-	if _, err := runtime.Run(context.Background(), graph, pulse.Inputs{}, durable.RunOptions{RunID: "example", Version: "sum/1"}); err != nil {
+	if _, err := runtime.Run(context.Background(), graph, flow.Inputs{}, durable.RunOptions{RunID: "example", Version: "sum/1"}); err != nil {
 		return err
 	}
 	fmt.Println(total)
@@ -134,47 +134,47 @@ func ExampleRuntime_Resume_subgraph() {
 
 	// 计数只观察业务体是否进入，不参与恢复；下载、提取、摘要用字符串变换模拟。
 	var calls [3]int
-	buildGraph := func(interrupt context.CancelFunc) (*pulse.Graph, pulse.Inputs, pulse.Key[string]) {
-		document := pulse.NewKey[string]("document")
-		result := pulse.NewKey[string]("result")
-		source := pulse.NewKey[string]("source")
-		downloaded := pulse.NewKey[string]("downloaded")
-		extracted := pulse.NewKey[string]("extracted")
-		summary := pulse.NewKey[string]("summary")
+	buildGraph := func(interrupt context.CancelFunc) (*flow.Graph, flow.Inputs, flow.Key[string]) {
+		document := flow.NewKey[string]("document")
+		result := flow.NewKey[string]("result")
+		source := flow.NewKey[string]("source")
+		downloaded := flow.NewKey[string]("downloaded")
+		extracted := flow.NewKey[string]("extracted")
+		summary := flow.NewKey[string]("summary")
 
-		child, err := pulse.New("document-processing", "下载、提取、摘要")
+		child, err := flow.New("document-processing", "下载、提取、摘要")
 		if err != nil {
 			panic(err)
 		}
-		if err := child.DeclareInput(pulse.NewPort(source)); err != nil {
+		if err := child.DeclareInput(flow.NewPort(source)); err != nil {
 			panic(err)
 		}
-		if err := child.DeclareOutput(pulse.NewPort(summary)); err != nil {
+		if err := child.DeclareOutput(flow.NewPort(summary)); err != nil {
 			panic(err)
 		}
-		if err := child.Add(pulse.NewNode("C1", "下载", pulse.Requires(source), pulse.Provides(downloaded), func(rc *pulse.RunCtx) error {
+		if err := child.Add(flow.NewNode("C1", "下载", flow.Requires(source), flow.Provides(downloaded), func(rc *flow.RunCtx) error {
 			calls[0]++
-			name, err := pulse.Get(rc, source)
+			name, err := flow.Get(rc, source)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, downloaded, "download("+name+")")
+			return flow.Set(rc, downloaded, "download("+name+")")
 		})); err != nil {
 			panic(err)
 		}
-		if err := child.Add(pulse.NewNode("C2", "提取", pulse.Requires(downloaded), pulse.Provides(extracted), func(rc *pulse.RunCtx) error {
+		if err := child.Add(flow.NewNode("C2", "提取", flow.Requires(downloaded), flow.Provides(extracted), func(rc *flow.RunCtx) error {
 			calls[1]++
-			data, err := pulse.Get(rc, downloaded)
+			data, err := flow.Get(rc, downloaded)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, extracted, "text("+data+")")
+			return flow.Set(rc, extracted, "text("+data+")")
 		})); err != nil {
 			panic(err)
 		}
-		if err := child.Add(pulse.NewNode("C3", "摘要", pulse.Requires(extracted), pulse.Provides(summary), func(rc *pulse.RunCtx) error {
+		if err := child.Add(flow.NewNode("C3", "摘要", flow.Requires(extracted), flow.Provides(summary), func(rc *flow.RunCtx) error {
 			calls[2]++
-			text, err := pulse.Get(rc, extracted)
+			text, err := flow.Get(rc, extracted)
 			if err != nil {
 				return err
 			}
@@ -183,29 +183,29 @@ func ExampleRuntime_Resume_subgraph() {
 				interrupt() // 确定性模拟宿主取消，不依赖 sleep 或 goroutine 调度。
 				return rc.Context().Err()
 			}
-			return pulse.Set(rc, summary, "summary("+text+")")
+			return flow.Set(rc, summary, "summary("+text+")")
 		})); err != nil {
 			panic(err)
 		}
 
-		parent, err := pulse.New("document-workflow", "父图挂载文档处理子图")
+		parent, err := flow.New("document-workflow", "父图挂载文档处理子图")
 		if err != nil {
 			panic(err)
 		}
-		if err := parent.DeclareInput(pulse.NewPort(document)); err != nil {
+		if err := parent.DeclareInput(flow.NewPort(document)); err != nil {
 			panic(err)
 		}
-		if err := parent.DeclareOutput(pulse.NewPort(result)); err != nil {
+		if err := parent.DeclareOutput(flow.NewPort(result)); err != nil {
 			panic(err)
 		}
-		if err := pulse.Sub(parent, "process", "处理文档", []pulse.SubBind{
-			pulse.In(document, source),
-			pulse.Out(summary, result),
-		}, child, pulse.Retry(3, 0)); err != nil {
+		if err := flow.Sub(parent, "process", "处理文档", []flow.SubBind{
+			flow.In(document, source),
+			flow.Out(summary, result),
+		}, child, flow.Retry(3, 0)); err != nil {
 			panic(err)
 		}
-		var in pulse.Inputs
-		if err := pulse.Seed(&in, document, "document.pdf"); err != nil {
+		var in flow.Inputs
+		if err := flow.Seed(&in, document, "document.pdf"); err != nil {
 			panic(err)
 		}
 		return parent, in, result
@@ -246,7 +246,7 @@ func ExampleRuntime_Resume_subgraph() {
 	if err != nil {
 		panic(err)
 	}
-	value, state, err := pulse.ReadOutput(e, result) // 读取父图声明出口。
+	value, state, err := flow.ReadOutput(e, result) // 读取父图声明出口。
 	if err != nil {
 		panic(err)
 	}

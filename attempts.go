@@ -8,7 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type runState struct {
@@ -62,8 +63,8 @@ func (g *runStateGate) Unlock() {
 	<-g.held
 }
 
-func (s *runState) hooks() pulse.CheckpointHooks {
-	return pulse.CheckpointHooks{OpenAttempt: s.openAttempt, FailAttempt: s.failAttempt, OpenChild: s.openChild, Commit: s.commit, StreamHooks: s.streamHooks()}
+func (s *runState) hooks() flow.CheckpointHooks {
+	return flow.CheckpointHooks{OpenAttempt: s.openAttempt, FailAttempt: s.failAttempt, OpenChild: s.openChild, Commit: s.commit, StreamHooks: s.streamHooks()}
 }
 
 // 只有操作前的上下文检查可以返回这一明确事实。
@@ -73,7 +74,7 @@ func checkCheckpointContext(ctx context.Context) error {
 		return fmt.Errorf("durable: nil checkpoint context")
 	}
 	if ctx.Err() != nil {
-		return &pulse.CheckpointNotStarted{}
+		return &pulseerrors.CheckpointNotStarted{}
 	}
 	return nil
 }
@@ -128,46 +129,46 @@ func (s *runState) stop(err error) error {
 	return s.stoppedError()
 }
 
-func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptRequest) (pulse.CheckpointAttempt, error) {
+func (s *runState) openAttempt(ctx context.Context, req flow.CheckpointAttemptRequest) (flow.CheckpointAttempt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if stopped := s.stoppedError(); stopped != nil {
-		return pulse.CheckpointAttempt{}, stopped
+		return flow.CheckpointAttempt{}, stopped
 	}
 	if err := checkCheckpointContext(ctx); err != nil {
-		return pulse.CheckpointAttempt{}, err
+		return flow.CheckpointAttempt{}, err
 	}
 	loc := location{req.Site.Graph, req.Site.Path}
 	gs, ok := s.def.graphs[loc]
 	if !ok {
-		return pulse.CheckpointAttempt{}, fmt.Errorf("durable: attempt has an unknown graph site")
+		return flow.CheckpointAttempt{}, fmt.Errorf("durable: attempt has an unknown graph site")
 	}
 	if _, ok := gs.nodes[req.NodeID]; !ok {
-		return pulse.CheckpointAttempt{}, fmt.Errorf("durable: attempt has an unknown node")
+		return flow.CheckpointAttempt{}, fmt.Errorf("durable: attempt has an unknown node")
 	}
 	if req.Boundary == "" {
 		parent, ok := s.record.Scopes[req.Parent]
 		if !ok || req.Limit != 1 || (location{parent.Graph, parent.Path}) != loc {
-			return pulse.CheckpointAttempt{}, fmt.Errorf("durable: invalid root attempt parent or limit")
+			return flow.CheckpointAttempt{}, fmt.Errorf("durable: invalid root attempt parent or limit")
 		}
 		if err := s.activeScope(req.Parent); err != nil {
-			return pulse.CheckpointAttempt{}, err
+			return flow.CheckpointAttempt{}, err
 		}
 	} else {
 		parent, ok := s.record.Attempts[req.Parent]
 		if !ok || req.Limit <= 0 || parent.NodeID != req.NodeID {
-			return pulse.CheckpointAttempt{}, fmt.Errorf("durable: invalid Retry attempt parent or limit")
+			return flow.CheckpointAttempt{}, fmt.Errorf("durable: invalid Retry attempt parent or limit")
 		}
 		root, _, err := s.rootAttempt(req.Parent)
 		if err != nil {
-			return pulse.CheckpointAttempt{}, err
+			return flow.CheckpointAttempt{}, err
 		}
 		scope := s.record.Scopes[root.Parent]
 		if (location{scope.Graph, scope.Path}) != loc {
-			return pulse.CheckpointAttempt{}, fmt.Errorf("durable: Retry attempt site mismatch")
+			return flow.CheckpointAttempt{}, fmt.Errorf("durable: Retry attempt site mismatch")
 		}
 		if err := s.activeAttempt(req.Parent); err != nil {
-			return pulse.CheckpointAttempt{}, err
+			return flow.CheckpointAttempt{}, err
 		}
 	}
 	var latest AttemptRecord
@@ -175,11 +176,11 @@ func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptR
 	if hasAnySemanticEvidence(s.record) && req.Boundary != "" {
 		index, err := s.recoverySummaries()
 		if err != nil {
-			return pulse.CheckpointAttempt{}, err
+			return flow.CheckpointAttempt{}, err
 		}
 		if prefix, ok := index.retries[retrySummaryGroup{req.Parent, req.NodeID, req.Boundary}]; ok {
 			if prefix.Limit != req.Limit {
-				return pulse.CheckpointAttempt{}, fmt.Errorf("%w: compressed attempt limit mismatch", ErrConflict)
+				return flow.CheckpointAttempt{}, fmt.Errorf("%w: compressed attempt limit mismatch", ErrConflict)
 			}
 			latestID = prefix.LastPrunedID
 			latest = AttemptRecord{Parent: req.Parent, NodeID: req.NodeID, Boundary: req.Boundary, Index: prefix.ThroughIndex, Limit: prefix.Limit, State: AttemptFailed}
@@ -188,7 +189,7 @@ func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptR
 	for id, a := range s.record.Attempts {
 		if a.Parent == req.Parent && a.NodeID == req.NodeID && a.Boundary == req.Boundary {
 			if a.Limit != req.Limit {
-				return pulse.CheckpointAttempt{}, fmt.Errorf("%w: attempt limit mismatch", ErrConflict)
+				return flow.CheckpointAttempt{}, fmt.Errorf("%w: attempt limit mismatch", ErrConflict)
 			}
 			if a.Index > latest.Index {
 				latestID, latest = id, a
@@ -199,43 +200,43 @@ func (s *runState) openAttempt(ctx context.Context, req pulse.CheckpointAttemptR
 		switch latest.State {
 		case AttemptActive:
 			resumed := true
-			attempt := pulse.CheckpointAttempt{Scope: latestID, Index: latest.Index, Resumed: &resumed}
+			attempt := flow.CheckpointAttempt{Scope: latestID, Index: latest.Index, Resumed: &resumed}
 			if req.Boundary == "" {
 				if err := s.activeAttempt(latestID); err != nil {
-					return pulse.CheckpointAttempt{}, err
+					return flow.CheckpointAttempt{}, err
 				}
 				values, err := s.restoreAttemptValues(req.Parent, latestID, req.NodeID)
 				if err != nil {
-					return pulse.CheckpointAttempt{}, err
+					return flow.CheckpointAttempt{}, err
 				}
 				attempt.Values = values
 			}
 			return attempt, nil
 		case AttemptFailed:
 			if latest.Index >= req.Limit {
-				return pulse.CheckpointAttempt{Scope: latestID, Index: latest.Index, Exhausted: true}, nil
+				return flow.CheckpointAttempt{Scope: latestID, Index: latest.Index, Exhausted: true}, nil
 			}
 		case AttemptConfirmed:
-			return pulse.CheckpointAttempt{}, fmt.Errorf("durable: confirmed node attempt cannot be reopened")
+			return flow.CheckpointAttempt{}, fmt.Errorf("durable: confirmed node attempt cannot be reopened")
 		default:
-			return pulse.CheckpointAttempt{}, fmt.Errorf("durable: invalid attempt state")
+			return flow.CheckpointAttempt{}, fmt.Errorf("durable: invalid attempt state")
 		}
 	}
 	id, err := s.newID()
 	if err != nil {
-		return pulse.CheckpointAttempt{}, err
+		return flow.CheckpointAttempt{}, err
 	}
 	tx := newRecordTransaction(s.record.Revision)
 	a := AttemptRecord{Parent: req.Parent, NodeID: req.NodeID, Boundary: req.Boundary,
 		Index: latest.Index + 1, Limit: req.Limit, State: AttemptActive}
 	if err := tx.putAttempt(id, nil, a); err != nil {
-		return pulse.CheckpointAttempt{}, err
+		return flow.CheckpointAttempt{}, err
 	}
 	if err := s.commitRecordTransaction(ctx, tx); err != nil {
-		return pulse.CheckpointAttempt{}, err
+		return flow.CheckpointAttempt{}, err
 	}
 	resumed := false
-	return pulse.CheckpointAttempt{Scope: id, Index: a.Index, Resumed: &resumed}, nil
+	return flow.CheckpointAttempt{Scope: id, Index: a.Index, Resumed: &resumed}, nil
 }
 
 func (s *runState) failAttempt(ctx context.Context, id string) error {
@@ -354,7 +355,7 @@ func (s *runState) newID() (string, error) {
 
 // restoreAttemptValues 只认当前完整节点根尝试的已提交普通输出。Core 将它们恢复进
 // checkpoint 外帧，不提前发布执行槽，也不重做已经确认的输入消息。
-func (s *runState) restoreAttemptValues(scopeID, parent, nodeID string) ([]pulse.CheckpointOutput, error) {
+func (s *runState) restoreAttemptValues(scopeID, parent, nodeID string) ([]flow.CheckpointOutput, error) {
 	managed, exists := s.record.Managed[managedKey(scopeID, parent, nodeID)]
 	if !exists {
 		return nil, nil
@@ -371,11 +372,11 @@ func (s *runState) restoreAttemptValues(scopeID, parent, nodeID string) ([]pulse
 	if !ok {
 		return nil, fmt.Errorf("durable: restored message values have an unknown node")
 	}
-	keys := make(map[string]pulse.CheckpointKey, len(node.Provides))
+	keys := make(map[string]flow.CheckpointKey, len(node.Provides))
 	for _, key := range node.Provides {
 		keys[key.Name] = key
 	}
-	values := make([]pulse.CheckpointOutput, 0, len(managed.Values))
+	values := make([]flow.CheckpointOutput, 0, len(managed.Values))
 	for _, value := range managed.Values {
 		key, ok := keys[value.Name]
 		if !ok || key.Element != nil || value.Stream != nil {

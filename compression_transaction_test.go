@@ -5,17 +5,17 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	"github.com/Luo-root/pulse-durable/internal/snapshotfmt"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // compressionRetryCommitRecord 先通过真实 Runtime 钩子建立两条失败 Retry，
 // 再显式安装候选证据。这里只构造测试来源，不代表后端首次物化已经实现；
 // parent、scope 和持久 ID 必须能通过与生产恢复相同的闭包检查。
-func compressionRetryCommitRecord(t *testing.T) (streamProtocol, pulse.CheckpointAttemptRequest) {
+func compressionRetryCommitRecord(t *testing.T) (streamProtocol, flow.CheckpointAttemptRequest) {
 	t.Helper()
 	p := newStreamProtocol(t)
-	request := pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "aspect/0", Limit: 3}
+	request := flow.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "aspect/0", Limit: 3}
 	lastID := ""
 	for range 2 {
 		attempt, err := p.s.openAttempt(t.Context(), request)
@@ -53,8 +53,8 @@ func compressionMessageCommitRecord(t *testing.T) streamProtocol {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := p.s.commitMessage(t.Context(), pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: attempt.Attempt.Scope,
-			Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: sequence}}, State: []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: int(sequence)}}}); err != nil {
+		if err := p.s.commitMessage(t.Context(), flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: attempt.Attempt.Scope,
+			Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: sequence}}, State: []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: int(sequence)}}}); err != nil {
 			t.Fatal(err)
 		}
 	}

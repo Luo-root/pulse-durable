@@ -3,7 +3,8 @@ package durable
 import (
 	"context"
 	"fmt"
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"io"
 	"reflect"
 	"testing"
@@ -11,20 +12,20 @@ import (
 
 type streamProtocol struct {
 	s                 *runState
-	source, processor pulse.CheckpointAttempt
-	input, output     pulse.CheckpointStreamRecord
-	inKey, outKey     pulse.CheckpointKey
-	value             pulse.CheckpointKey
-	site              pulse.Site
+	source, processor flow.CheckpointAttempt
+	input, output     flow.CheckpointStreamRecord
+	inKey, outKey     flow.CheckpointKey
+	value             flow.CheckpointKey
+	site              flow.Site
 }
 
 func newStreamProtocol(t *testing.T) streamProtocol {
 	t.Helper()
 	g := testGraph(t, "streams")
-	input, output, value := pulse.NewKey[pulse.Stream[int]]("input"), pulse.NewKey[pulse.Stream[int]]("output"), pulse.NewKey[int]("value")
-	testAdd(t, g, pulse.NewNode("source", "", nil, pulse.Provides(input), func(*pulse.RunCtx) error { return nil }))
-	testAdd(t, g, pulse.NewNode("processor", "", pulse.Requires(input), pulse.Deps(pulse.Provides(output), pulse.Provides(value)), func(*pulse.RunCtx) error { return nil }))
-	testAdd(t, g, pulse.NewNode("sink", "", pulse.Requires(output), nil, func(*pulse.RunCtx) error { return nil }))
+	input, output, value := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output"), flow.NewKey[int]("value")
+	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), func(*flow.RunCtx) error { return nil }))
+	testAdd(t, g, flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(value)), func(*flow.RunCtx) error { return nil }))
+	testAdd(t, g, flow.NewNode("sink", "", flow.Requires(output), nil, func(*flow.RunCtx) error { return nil }))
 	def, err := inspectDefinition(g, NewCodecs().snapshot())
 	if err != nil {
 		t.Fatal(err)
@@ -43,13 +44,13 @@ func newStreamProtocol(t *testing.T) streamProtocol {
 	if err := s.initialize(ctx, cloneRecord(s.record)); err != nil {
 		t.Fatal(err)
 	}
-	p := streamProtocol{s: s, site: pulse.Site{Graph: "streams"}, inKey: pulse.CheckpointKey{Name: "input", Type: reflect.TypeFor[pulse.Stream[int]](), Element: reflect.TypeFor[int]()},
-		outKey: pulse.CheckpointKey{Name: "output", Type: reflect.TypeFor[pulse.Stream[int]](), Element: reflect.TypeFor[int]()}, value: pulse.CheckpointKey{Name: "value", Type: reflect.TypeFor[int]()}}
-	p.source, err = s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: root, NodeID: "source", Limit: 1})
+	p := streamProtocol{s: s, site: flow.Site{Graph: "streams"}, inKey: flow.CheckpointKey{Name: "input", Type: reflect.TypeFor[flow.Stream[int]](), Element: reflect.TypeFor[int]()},
+		outKey: flow.CheckpointKey{Name: "output", Type: reflect.TypeFor[flow.Stream[int]](), Element: reflect.TypeFor[int]()}, value: flow.CheckpointKey{Name: "value", Type: reflect.TypeFor[int]()}}
+	p.source, err = s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: root, NodeID: "source", Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.processor, err = s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: root, NodeID: "processor", Limit: 1})
+	p.processor, err = s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: root, NodeID: "processor", Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,23 +65,23 @@ func newStreamProtocol(t *testing.T) streamProtocol {
 	return p
 }
 
-func (p streamProtocol) openRequest(output bool) pulse.CheckpointStreamOpen {
+func (p streamProtocol) openRequest(output bool) flow.CheckpointStreamOpen {
 	key, attempt, node := p.inKey, p.source.Scope, "source"
 	if output {
 		key, attempt, node = p.outKey, p.processor.Scope, "processor"
 	}
-	return pulse.CheckpointStreamOpen{Site: p.site, Scope: p.s.record.RootScope, Attempt: attempt, NodeID: node, Key: key,
-		Group: "default", Source: pulse.CheckpointStreamSource{ID: node, Resumable: true}, Capacity: 8}
+	return flow.CheckpointStreamOpen{Site: p.site, Scope: p.s.record.RootScope, Attempt: attempt, NodeID: node, Key: key,
+		Group: "default", Source: flow.CheckpointStreamSource{ID: node, Resumable: true}, Capacity: 8}
 }
 
 func (p streamProtocol) append(sequence uint64) error {
-	return p.s.appendStream(context.Background(), pulse.CheckpointStreamAppend{Site: p.site, Attempt: p.source.Scope, Stream: p.input.Stream.ID,
-		Message: pulse.CheckpointStreamMessage{Sequence: sequence, Value: int(sequence)}, Cursor: int(sequence)})
+	return p.s.appendStream(context.Background(), flow.CheckpointStreamAppend{Site: p.site, Attempt: p.source.Scope, Stream: p.input.Stream.ID,
+		Message: flow.CheckpointStreamMessage{Sequence: sequence, Value: int(sequence)}, Cursor: int(sequence)})
 }
 
-func (p streamProtocol) messageRequest(sequence uint64, limit int) pulse.CheckpointMessageAttemptRequest {
-	return pulse.CheckpointMessageAttemptRequest{Site: p.site, Scope: p.s.record.RootScope, Attempt: p.processor.Scope, NodeID: "processor",
-		Input: pulse.CheckpointStreamAcknowledgement{Stream: p.input.Stream.ID, Sequence: sequence}, Limit: limit}
+func (p streamProtocol) messageRequest(sequence uint64, limit int) flow.CheckpointMessageAttemptRequest {
+	return flow.CheckpointMessageAttemptRequest{Site: p.site, Scope: p.s.record.RootScope, Attempt: p.processor.Scope, NodeID: "processor",
+		Input: flow.CheckpointStreamAcknowledgement{Stream: p.input.Stream.ID, Sequence: sequence}, Limit: limit}
 }
 
 func TestIncrementalRecordCorruptionIsRejected(t *testing.T) {
@@ -93,8 +94,8 @@ func TestIncrementalRecordCorruptionIsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.s.commitMessage(ctx, pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: a.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}, State: []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 1}}}); err != nil {
+	if err := p.s.commitMessage(ctx, flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: a.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}, State: []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 1}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.append(2); err != nil {
@@ -178,7 +179,7 @@ func TestEachConfirmedMessageRequiresItsOwnManagedHistory(t *testing.T) {
 	p := newStreamProtocol(t)
 	ctx := context.Background()
 	owners := []string{p.processor.Scope}
-	retry, err := p.s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "retry", Limit: 2})
+	retry, err := p.s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "retry", Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,8 +194,8 @@ func TestEachConfirmedMessageRequiresItsOwnManagedHistory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := p.s.commitMessage(ctx, pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: message.Attempt.Scope,
-			Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: sequence}}}); err != nil {
+		if err := p.s.commitMessage(ctx, flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: message.Attempt.Scope,
+			Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: sequence}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,14 +226,14 @@ func TestManagedHistoryValidationAcceptsLegitimateRecords(t *testing.T) {
 				t.Fatal(err)
 			}
 			if scenario == "failed-retry-ancestor" {
-				attempt, err := p.s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "retry", Limit: 2})
+				attempt, err := p.s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "retry", Limit: 2})
 				if err != nil {
 					t.Fatal(err)
 				}
 				p.processor = attempt
 			}
-			commit := pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope,
-				Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}}
+			commit := flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope,
+				Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}}
 			if scenario == "manual-ack" {
 				if err := p.s.commitMessage(ctx, commit); err != nil {
 					t.Fatal(err)
@@ -275,11 +276,11 @@ func TestManagedHistoryValidationAcceptsLegitimateRecords(t *testing.T) {
 				p.s = resumed
 			case "confirmed-parent":
 				descriptor := p.output.Stream
-				descriptor.Terminal = pulse.StreamCompleted
-				if err := p.s.commit(ctx, pulse.CheckpointCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: p.processor.Scope,
-					Node: pulse.NodeCheckpoint{NodeID: "processor", Reason: pulse.NodeCompleted, Outputs: []pulse.CheckpointOutput{
-						{Key: p.outKey, State: pulse.SlotStateReady, Stream: &descriptor}, {Key: p.value, State: pulse.SlotStateSkipped}}},
-					Streams: []pulse.CheckpointStreamFinish{{Site: p.site, Attempt: p.processor.Scope, Stream: descriptor.ID, Terminal: pulse.StreamCompleted}}}); err != nil {
+				descriptor.Terminal = flow.StreamCompleted
+				if err := p.s.commit(ctx, flow.CheckpointCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: p.processor.Scope,
+					Node: flow.NodeCheckpoint{NodeID: "processor", Reason: flow.NodeCompleted, Outputs: []flow.CheckpointOutput{
+						{Key: p.outKey, State: flow.SlotStateReady, Stream: &descriptor}, {Key: p.value, State: flow.SlotStateSkipped}}},
+					Streams: []flow.CheckpointStreamFinish{{Site: p.site, Attempt: p.processor.Scope, Stream: descriptor.ID, Terminal: flow.StreamCompleted}}}); err != nil {
 					t.Fatal(err)
 				}
 			case "failed-parent", "failed-retry-ancestor":
@@ -303,17 +304,17 @@ func TestManagedHistoryValidationAcceptsLegitimateRecords(t *testing.T) {
 }
 
 // 完成已由其消息贡献普通值的同一个根。
-func completeManagedValueNode(p streamProtocol, skipped bool) pulse.CheckpointCommit {
+func completeManagedValueNode(p streamProtocol, skipped bool) flow.CheckpointCommit {
 	descriptor := p.output.Stream
-	descriptor.Terminal = pulse.StreamCompleted
-	value := pulse.CheckpointOutput{Key: p.value, State: pulse.SlotStateReady, Value: 42}
+	descriptor.Terminal = flow.StreamCompleted
+	value := flow.CheckpointOutput{Key: p.value, State: flow.SlotStateReady, Value: 42}
 	if skipped {
-		value.State, value.Value = pulse.SlotStateSkipped, nil
+		value.State, value.Value = flow.SlotStateSkipped, nil
 	}
-	return pulse.CheckpointCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: p.processor.Scope,
-		Node: pulse.NodeCheckpoint{NodeID: "processor", Reason: pulse.NodeCompleted, Outputs: []pulse.CheckpointOutput{
-			{Key: p.outKey, State: pulse.SlotStateReady, Stream: &descriptor}, value}},
-		Streams: []pulse.CheckpointStreamFinish{{Site: p.site, Attempt: p.processor.Scope, Stream: descriptor.ID, Terminal: pulse.StreamCompleted}}}
+	return flow.CheckpointCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: p.processor.Scope,
+		Node: flow.NodeCheckpoint{NodeID: "processor", Reason: flow.NodeCompleted, Outputs: []flow.CheckpointOutput{
+			{Key: p.outKey, State: flow.SlotStateReady, Stream: &descriptor}, value}},
+		Streams: []flow.CheckpointStreamFinish{{Site: p.site, Attempt: p.processor.Scope, Stream: descriptor.ID, Terminal: flow.StreamCompleted}}}
 }
 
 func TestCompleteNodeRetainsEffectiveManagedValues(t *testing.T) {
@@ -435,13 +436,13 @@ func TestManagedValuesFollowEffectiveRetryOwner(t *testing.T) {
 			p := newStreamProtocol(t)
 			ctx := context.Background()
 			root := p.processor
-			retry, err := p.s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: root.Scope, NodeID: "processor", Boundary: "retry", Limit: 2})
+			retry, err := p.s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: root.Scope, NodeID: "processor", Boundary: "retry", Limit: 2})
 			if err != nil {
 				t.Fatal(err)
 			}
 			p.processor = retry
 			if scenario == "failed-retry-ancestor" {
-				p.processor, err = p.s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: retry.Scope, NodeID: "processor", Boundary: "inner", Limit: 2})
+				p.processor, err = p.s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: retry.Scope, NodeID: "processor", Boundary: "inner", Limit: 2})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -453,16 +454,16 @@ func TestManagedValuesFollowEffectiveRetryOwner(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := p.s.commitMessage(ctx, pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: message.Attempt.Scope,
-				Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
-				Values: []pulse.CheckpointOutput{{Key: p.value, State: pulse.SlotStateReady, Value: 42}}}); err != nil {
+			if err := p.s.commitMessage(ctx, flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: message.Attempt.Scope,
+				Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
+				Values: []flow.CheckpointOutput{{Key: p.value, State: flow.SlotStateReady, Value: 42}}}); err != nil {
 				t.Fatal(err)
 			}
 			if scenario != "active-retry" {
 				if err := p.s.failAttempt(ctx, retry.Scope); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := p.s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: root.Scope, NodeID: "processor", Boundary: "retry", Limit: 2}); err != nil {
+				if _, err := p.s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: root.Scope, NodeID: "processor", Boundary: "retry", Limit: 2}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -490,24 +491,24 @@ func TestManagedValuesFollowEffectiveRetryOwner(t *testing.T) {
 
 func TestManagedValuesStayWithinValidGraphOwner(t *testing.T) {
 	child := testGraph(t, "value-child")
-	number, result := pulse.NewKey[int]("number"), pulse.NewKey[int]("result")
-	input := pulse.NewKey[pulse.Stream[int]]("input")
-	if err := child.DeclareInput(pulse.NewPort(number)); err != nil {
+	number, result := flow.NewKey[int]("number"), flow.NewKey[int]("result")
+	input := flow.NewKey[flow.Stream[int]]("input")
+	if err := child.DeclareInput(flow.NewPort(number)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, child, pulse.NewNode("source", "", pulse.Requires(number), pulse.Provides(input), func(rc *pulse.RunCtx) error {
-		n, err := pulse.Get(rc, number)
+	testAdd(t, child, flow.NewNode("source", "", flow.Requires(number), flow.Provides(input), func(rc *flow.RunCtx) error {
+		n, err := flow.Get(rc, number)
 		if err != nil {
 			return err
 		}
-		writer, err := pulse.OpenStream(rc, input, pulse.WithBuffer(1), pulse.WithStreamSource("numbers", true))
+		writer, err := flow.OpenStream(rc, input, flow.WithBuffer(1), flow.WithStreamSource("numbers", true))
 		if err != nil {
 			return err
 		}
 		return writer.Send(n)
 	}))
-	testAdd(t, child, pulse.NewNode("processor", "", pulse.Requires(input), pulse.Provides(result), func(rc *pulse.RunCtx) error {
-		stream, err := pulse.Get(rc, input)
+	testAdd(t, child, flow.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
 		}
@@ -519,19 +520,19 @@ func TestManagedValuesStayWithinValidGraphOwner(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if err := pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, n int) error { return pulse.Set(rc, result, n) }); err != nil {
+			if err := flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, n int) error { return flow.Set(rc, result, n) }); err != nil {
 				return err
 			}
 		}
 	}))
 	parent := testGraph(t, "value-parent")
 	for i, name := range []string{"left", "right"} {
-		if err := pulse.Sub(parent, name, "", []pulse.SubBind{pulse.Fix(number, 42+i)}, child); err != nil {
+		if err := flow.Sub(parent, name, "", []flow.SubBind{flow.Fix(number, 42+i)}, child); err != nil {
 			t.Fatal(err)
 		}
 	}
 	store := NewMemoryStore()
-	if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), parent, pulse.Inputs{}, testOptions("run")); err != nil {
+	if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), parent, flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 	record := readRecord(t, store, "run")
@@ -582,12 +583,12 @@ func TestMessageSaveUncertaintyRetainsAuthoritativeTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fault := &faultStore{after: true, failure: fmt.Errorf("uncertain: %w", pulse.ErrSkipped), match: func(r RunRecord) bool { return r.Messages[a.Attempt.Scope].State == AttemptConfirmed }}
+	fault := &faultStore{after: true, failure: fmt.Errorf("uncertain: %w", pulseerrors.ErrSkipped), match: func(r RunRecord) bool { return r.Messages[a.Attempt.Scope].State == AttemptConfirmed }}
 	p.s.session = &faultSession{Session: p.s.session, owner: fault}
 	before := cloneRecord(p.s.record)
-	commit := pulse.CheckpointMessageCommit{Site: p.site, Scope: before.RootScope, Attempt: a.Attempt.Scope, Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
-		State: []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 1}}, Values: []pulse.CheckpointOutput{{Key: p.value, State: pulse.SlotStateReady, Value: 42}},
-		Outputs: []pulse.CheckpointStreamAppend{{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: pulse.CheckpointStreamMessage{Sequence: 1, Value: 10}}}}
+	commit := flow.CheckpointMessageCommit{Site: p.site, Scope: before.RootScope, Attempt: a.Attempt.Scope, Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
+		State: []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 1}}, Values: []flow.CheckpointOutput{{Key: p.value, State: flow.SlotStateReady, Value: 42}},
+		Outputs: []flow.CheckpointStreamAppend{{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: flow.CheckpointStreamMessage{Sequence: 1, Value: 10}}}}
 	if err := p.s.commitMessage(ctx, commit); err == nil {
 		t.Fatal("lost acknowledgement ignored")
 	}
@@ -637,15 +638,15 @@ func TestActiveNonResumableSourceRefusesRestoreWithoutWriting(t *testing.T) {
 func TestLaterSourceFailureDoesNotCorruptEarlierConsumerRecord(t *testing.T) {
 	p := newStreamProtocol(t)
 	ctx := context.Background()
-	sink, err := p.s.openAttempt(ctx, pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.s.record.RootScope, NodeID: "sink", Limit: 1})
+	sink, err := p.s.openAttempt(ctx, flow.CheckpointAttemptRequest{Site: p.site, Parent: p.s.record.RootScope, NodeID: "sink", Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.s.commit(ctx, pulse.CheckpointCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: sink.Scope,
-		Node: pulse.NodeCheckpoint{NodeID: "sink", Reason: pulse.NodeCompleted}}); err != nil {
+	if err := p.s.commit(ctx, flow.CheckpointCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: sink.Scope,
+		Node: flow.NodeCheckpoint{NodeID: "sink", Reason: flow.NodeCompleted}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.s.finishStream(ctx, pulse.CheckpointStreamFinish{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Terminal: pulse.StreamFailed}); err != nil {
+	if err := p.s.finishStream(ctx, flow.CheckpointStreamFinish{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Terminal: flow.StreamFailed}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.s.failAttempt(ctx, p.processor.Scope); err != nil {

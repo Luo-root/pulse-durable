@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
-func (s *runState) processingAttempt(scope, parent, node string, site pulse.Site) error {
+func (s *runState) processingAttempt(scope, parent, node string, site flow.Site) error {
 	root, _, err := s.rootAttempt(parent)
 	if err != nil {
 		return err
@@ -132,44 +132,44 @@ func (s *runState) indexedMessage(candidate MessageAttemptRecord) (string, Messa
 	return entry.id, current, nil
 }
 
-func (s *runState) openMessage(ctx context.Context, req pulse.CheckpointMessageAttemptRequest) (pulse.CheckpointMessageAttempt, error) {
+func (s *runState) openMessage(ctx context.Context, req flow.CheckpointMessageAttemptRequest) (flow.CheckpointMessageAttempt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.streamReady(ctx); err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
 	if err := s.processingAttempt(req.Scope, req.Attempt, req.NodeID, req.Site); err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
 	if !s.nodeReadsStream(req.Scope, req.NodeID, streamID(req.Input.Stream)) {
-		return pulse.CheckpointMessageAttempt{}, fmt.Errorf("durable: message source is not a declared input")
+		return flow.CheckpointMessageAttempt{}, fmt.Errorf("durable: message source is not a declared input")
 	}
 	if req.Limit < 1 {
-		return pulse.CheckpointMessageAttempt{}, fmt.Errorf("durable: message retry limit must be positive")
+		return flow.CheckpointMessageAttempt{}, fmt.Errorf("durable: message retry limit must be positive")
 	}
 	// 通过共享暂存规则验证；Open 不提交 ACK。
 	probe := newRecordTransaction(s.record.Revision)
 	if err := s.stageAcknowledgement(probe, s.record, req.Input); err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
 	candidate := MessageAttemptRecord{Scope: req.Scope, Parent: req.Attempt, NodeID: req.NodeID, Input: streamID(req.Input.Stream), Sequence: req.Input.Sequence, Limit: req.Limit, State: AttemptActive}
 	latestID, latest, err := s.indexedMessage(candidate)
 	if err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
 	if latestID != "" && latest.Limit != req.Limit {
-		return pulse.CheckpointMessageAttempt{}, fmt.Errorf("%w: message retry limit mismatch", ErrConflict)
+		return flow.CheckpointMessageAttempt{}, fmt.Errorf("%w: message retry limit mismatch", ErrConflict)
 	}
 	state, err := s.decodeManagedState(s.record.Managed[managedKey(req.Scope, req.Attempt, req.NodeID)].State)
 	if err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
 	if latestID != "" {
 		if latest.State == AttemptConfirmed {
-			return pulse.CheckpointMessageAttempt{}, fmt.Errorf("durable: confirmed message cannot reopen")
+			return flow.CheckpointMessageAttempt{}, fmt.Errorf("durable: confirmed message cannot reopen")
 		}
 		if latest.State == AttemptFailed && latest.Index == latest.Limit {
-			return pulse.CheckpointMessageAttempt{Attempt: pulse.CheckpointAttempt{Scope: latestID, Index: latest.Index, Exhausted: true}, State: state}, nil
+			return flow.CheckpointMessageAttempt{Attempt: flow.CheckpointAttempt{Scope: latestID, Index: latest.Index, Exhausted: true}, State: state}, nil
 		}
 		if latest.State == AttemptActive {
 			if latest.Input != candidate.Input {
@@ -177,32 +177,32 @@ func (s *runState) openMessage(ctx context.Context, req pulse.CheckpointMessageA
 				old := latest
 				latest.Input = candidate.Input
 				if err := tx.putMessage(latestID, &old, latest); err != nil {
-					return pulse.CheckpointMessageAttempt{}, err
+					return flow.CheckpointMessageAttempt{}, err
 				}
 				if err := s.commitRecordTransaction(ctx, tx); err != nil {
-					return pulse.CheckpointMessageAttempt{}, err
+					return flow.CheckpointMessageAttempt{}, err
 				}
 			}
-			return pulse.CheckpointMessageAttempt{Attempt: pulse.CheckpointAttempt{Scope: latestID, Index: latest.Index}, State: state}, nil
+			return flow.CheckpointMessageAttempt{Attempt: flow.CheckpointAttempt{Scope: latestID, Index: latest.Index}, State: state}, nil
 		}
 	}
 	id, err := s.newID()
 	if err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
 	candidate.Index = latest.Index + 1
 	tx := newRecordTransaction(s.record.Revision)
 	if err := tx.putMessage(id, nil, candidate); err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
 	if err := s.commitRecordTransaction(ctx, tx); err != nil {
-		return pulse.CheckpointMessageAttempt{}, err
+		return flow.CheckpointMessageAttempt{}, err
 	}
-	return pulse.CheckpointMessageAttempt{Attempt: pulse.CheckpointAttempt{Scope: id, Index: candidate.Index}, State: state}, nil
+	return flow.CheckpointMessageAttempt{Attempt: flow.CheckpointAttempt{Scope: id, Index: candidate.Index}, State: state}, nil
 }
 
-func (s *runState) decodeManagedState(values []ValueRecord) ([]pulse.CheckpointState, error) {
-	out := make([]pulse.CheckpointState, 0, len(values))
+func (s *runState) decodeManagedState(values []ValueRecord) ([]flow.CheckpointState, error) {
+	out := make([]flow.CheckpointState, 0, len(values))
 	seen := make(map[string]bool)
 	for _, value := range values {
 		if value.Name == "" || seen[value.Name] {
@@ -249,7 +249,7 @@ func (s *runState) failMessage(ctx context.Context, id string) error {
 	return s.commitRecordTransaction(ctx, tx)
 }
 
-func (s *runState) commitMessage(ctx context.Context, req pulse.CheckpointMessageCommit) error {
+func (s *runState) commitMessage(ctx context.Context, req flow.CheckpointMessageCommit) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.streamReady(ctx); err != nil {
@@ -325,7 +325,7 @@ func (s *runState) commitMessage(ctx context.Context, req pulse.CheckpointMessag
 			}
 		}
 		node := s.def.graphs[location{req.Site.Graph, req.Site.Path}].nodes[message.NodeID]
-		declared := make(map[string]pulse.CheckpointKey)
+		declared := make(map[string]flow.CheckpointKey)
 		for _, key := range node.Provides {
 			declared[key.Name] = key
 		}

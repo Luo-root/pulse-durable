@@ -10,8 +10,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 夹具是真实双输出 Runtime 图。仅修改公开类型化线格式：
@@ -19,16 +19,16 @@ import (
 // 不同输出键和源身份不是同一组的两个名称。
 func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatch, int) {
 	t.Helper()
-	g, e := pulse.New("atomic-two-output", "")
+	g, e := flow.New("atomic-two-output", "")
 	if e != nil {
 		t.Fatal(e)
 	}
 	finished := make(chan struct{})
-	input := pulse.NewKey[pulse.Stream[int]]("input")
-	left := pulse.NewKey[pulse.Stream[int]]("left")
-	right := pulse.NewKey[pulse.Stream[int]]("right")
-	if e = g.Add(pulse.NewNode("source", "", nil, pulse.Provides(input), func(rc *pulse.RunCtx) error {
-		w, e := pulse.OpenStream(rc, input, pulse.WithBuffer(4), pulse.WithStreamSource("atomic-input", true))
+	input := flow.NewKey[flow.Stream[int]]("input")
+	left := flow.NewKey[flow.Stream[int]]("left")
+	right := flow.NewKey[flow.Stream[int]]("right")
+	if e = g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+		w, e := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("atomic-input", true))
 		if e != nil {
 			return e
 		}
@@ -41,17 +41,17 @@ func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatc
 	})); e != nil {
 		t.Fatal(e)
 	}
-	if e = g.Add(pulse.NewNode("processor", "", pulse.Requires(input), pulse.Deps(pulse.Provides(left), pulse.Provides(right)), func(rc *pulse.RunCtx) error {
+	if e = g.Add(flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(left), flow.Provides(right)), func(rc *flow.RunCtx) error {
 		defer close(finished)
-		l, e := pulse.OpenStream(rc, left, pulse.WithBuffer(4), pulse.WithStreamSource("atomic-left", true))
+		l, e := flow.OpenStream(rc, left, flow.WithBuffer(4), flow.WithStreamSource("atomic-left", true))
 		if e != nil {
 			return e
 		}
-		r, e := pulse.OpenStream(rc, right, pulse.WithBuffer(4), pulse.WithStreamSource("atomic-right", true))
+		r, e := flow.OpenStream(rc, right, flow.WithBuffer(4), flow.WithStreamSource("atomic-right", true))
 		if e != nil {
 			return e
 		}
-		in, e := pulse.Get(rc, input)
+		in, e := flow.Get(rc, input)
 		if e != nil {
 			return e
 		}
@@ -63,8 +63,8 @@ func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatc
 			if e != nil {
 				return e
 			}
-			if e = pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, v int) error {
-				if e := pulse.SetMessageState(rc, "remove", v); e != nil {
+			if e = flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, v int) error {
+				if e := flow.SetMessageState(rc, "remove", v); e != nil {
 					return e
 				}
 				if e := l.Send(v * 10); e != nil {
@@ -78,11 +78,11 @@ func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatc
 	})); e != nil {
 		t.Fatal(e)
 	}
-	for _, key := range []pulse.Key[pulse.Stream[int]]{left, right} {
+	for _, key := range []flow.Key[flow.Stream[int]]{left, right} {
 		key := key
-		if e = g.Add(pulse.NewNode(fmt.Sprint("sink-", key), "", pulse.Requires(key), nil, func(rc *pulse.RunCtx) error {
+		if e = g.Add(flow.NewNode(fmt.Sprint("sink-", key), "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 			<-finished
-			stream, e := pulse.Get(rc, key)
+			stream, e := flow.Get(rc, key)
 			if e != nil {
 				return e
 			}
@@ -107,7 +107,7 @@ func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatc
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = rt.Run(ctx, g, pulse.Inputs{}, durable.RunOptions{RunID: "atomic", Version: "atomic/1"}); e != nil {
+	if _, e = rt.Run(ctx, g, flow.Inputs{}, durable.RunOptions{RunID: "atomic", Version: "atomic/1"}); e != nil {
 		t.Fatal(e)
 	}
 	for i, b := range capture.batches {

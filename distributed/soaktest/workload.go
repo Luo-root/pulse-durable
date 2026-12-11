@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func checksum(id string, rounds int) string {
@@ -38,17 +38,17 @@ func checksumContext(ctx context.Context, id string, rounds int) (string, error)
 	return hex.EncodeToString(h[:]), nil
 }
 func assembly(rounds int, delay time.Duration) (d.Assembly, error) {
-	g, e := pulse.New("soak-v1", "fixed SHA256 CPU work and bounded wait; checkpoints provide database IO")
+	g, e := flow.New("soak-v1", "fixed SHA256 CPU work and bounded wait; checkpoints provide database IO")
 	if e != nil {
 		return d.Assembly{}, e
 	}
-	id := pulse.NewKey[string]("task_id")
-	result := pulse.NewKey[string]("checksum")
-	if e = g.DeclareInput(pulse.NewPort(id)); e != nil {
+	id := flow.NewKey[string]("task_id")
+	result := flow.NewKey[string]("checksum")
+	if e = g.DeclareInput(flow.NewPort(id)); e != nil {
 		return d.Assembly{}, e
 	}
-	e = g.Add(pulse.NewNode("work", "", pulse.Requires(id), pulse.Provides(result), func(rc *pulse.RunCtx) error {
-		v, e := pulse.Get(rc, id)
+	e = g.Add(flow.NewNode("work", "", flow.Requires(id), flow.Provides(result), func(rc *flow.RunCtx) error {
+		v, e := flow.Get(rc, id)
 		if e != nil {
 			return e
 		}
@@ -65,16 +65,16 @@ func assembly(rounds int, delay time.Duration) (d.Assembly, error) {
 				return rc.Context().Err()
 			}
 		}
-		return pulse.Set(rc, result, sum)
+		return flow.Set(rc, result, sum)
 	}))
 	if e != nil {
 		return d.Assembly{}, e
 	}
-	if e = g.DeclareOutput(pulse.NewPort(result)); e != nil {
+	if e = g.DeclareOutput(flow.NewPort(result)); e != nil {
 		return d.Assembly{}, e
 	}
-	keys := pulse.NewRegistry()
-	if e = pulse.RegisterKey(keys, id); e != nil {
+	keys := flow.NewRegistry()
+	if e = flow.RegisterKey(keys, id); e != nil {
 		return d.Assembly{}, e
 	}
 	return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: keys}, nil
@@ -84,8 +84,8 @@ func task(ctx context.Context, c Config, id string) (d.Task, error) {
 	if e != nil {
 		return d.Task{}, e
 	}
-	var in pulse.Inputs
-	if e = pulse.Seed(&in, pulse.NewKey[string]("task_id"), id); e != nil {
+	var in flow.Inputs
+	if e = flow.Seed(&in, flow.NewKey[string]("task_id"), id); e != nil {
 		return d.Task{}, e
 	}
 	return d.NewTask(ctx, d.Identity{Namespace: c.Namespace, RunID: id}, "soak", c.version(), a.Graph, in, a.Codecs)

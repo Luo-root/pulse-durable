@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/recordio"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // fullSnapshotObserver 是隔离的测试参考，用于衡量旧物理开销：
@@ -84,14 +84,14 @@ func TestSQLiteRuntime500AndStorageGrowth(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			g, e := pulse.New("sum", "")
+			g, e := flow.New("sum", "")
 			if e != nil {
 				t.Fatal(e)
 			}
-			input := pulse.NewKey[pulse.Stream[int]]("input")
+			input := flow.NewKey[flow.Stream[int]]("input")
 			calls := 0
-			if e = g.Add(pulse.NewNode("source", "", nil, pulse.Provides(input), func(rc *pulse.RunCtx) error {
-				w, e := pulse.OpenStream(rc, input, pulse.WithBuffer(4), pulse.WithStreamSource("integers", true))
+			if e = g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+				w, e := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("integers", true))
 				if e != nil {
 					return e
 				}
@@ -104,8 +104,8 @@ func TestSQLiteRuntime500AndStorageGrowth(t *testing.T) {
 			})); e != nil {
 				t.Fatal(e)
 			}
-			if e = g.Add(pulse.NewNode("consumer", "", pulse.Requires(input), nil, func(rc *pulse.RunCtx) error {
-				stream, e := pulse.Get(rc, input)
+			if e = g.Add(flow.NewNode("consumer", "", flow.Requires(input), nil, func(rc *flow.RunCtx) error {
+				stream, e := flow.Get(rc, input)
 				if e != nil {
 					return e
 				}
@@ -117,13 +117,13 @@ func TestSQLiteRuntime500AndStorageGrowth(t *testing.T) {
 					if e != nil {
 						return e
 					}
-					if e = pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, v int) error {
+					if e = flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, v int) error {
 						calls++
-						sum, _, e := pulse.GetMessageState[int](rc, "sum")
+						sum, _, e := flow.GetMessageState[int](rc, "sum")
 						if e != nil {
 							return e
 						}
-						return pulse.SetMessageState(rc, "sum", sum+v)
+						return flow.SetMessageState(rc, "sum", sum+v)
 					}); e != nil {
 						return e
 					}
@@ -138,7 +138,7 @@ func TestSQLiteRuntime500AndStorageGrowth(t *testing.T) {
 				t.Fatal(e)
 			}
 			opts := durable.RunOptions{RunID: "sum", Version: "1"}
-			if _, e = rt.Run(ctx, g, pulse.Inputs{}, opts); e != nil {
+			if _, e = rt.Run(ctx, g, flow.Inputs{}, opts); e != nil {
 				t.Fatal(e)
 			}
 			ss := acquire(t, s, "sum")
@@ -186,7 +186,7 @@ func TestSQLiteRuntime500AndStorageGrowth(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if _, e = rt.Resume(ctx, g, pulse.Inputs{}, opts); e != nil {
+			if _, e = rt.Resume(ctx, g, flow.Inputs{}, opts); e != nil {
 				t.Fatal(e)
 			}
 			if calls != n {

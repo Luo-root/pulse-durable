@@ -10,27 +10,28 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // scopeBindingState 构造已有确认成果但挂载尝试仍活跃的子图，避免通过业务重跑
 // 掩盖恢复错误。输入同时包含 In 和固定值，使两种指纹确实可被区分。
-func scopeBindingState(t *testing.T) (*runState, *transactionSession, pulse.CheckpointChild) {
+func scopeBindingState(t *testing.T) (*runState, *transactionSession, flow.CheckpointChild) {
 	t.Helper()
 	parent, child := testGraph(t, "binding-parent"), testGraph(t, "binding-child")
-	parentInput, childInput := pulse.NewKey[int]("parent-input"), pulse.NewKey[int]("child-input")
-	fixed, output := pulse.NewKey[int]("fixed"), pulse.NewKey[int]("output")
-	if err := parent.DeclareInput(pulse.NewPort(parentInput)); err != nil {
+	parentInput, childInput := flow.NewKey[int]("parent-input"), flow.NewKey[int]("child-input")
+	fixed, output := flow.NewKey[int]("fixed"), flow.NewKey[int]("output")
+	if err := parent.DeclareInput(flow.NewPort(parentInput)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareInput(pulse.NewPort(childInput), pulse.NewPort(fixed)); err != nil {
+	if err := child.DeclareInput(flow.NewPort(childInput), flow.NewPort(fixed)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, child, pulse.NewNode("work", "", pulse.Requires(childInput, fixed), pulse.Provides(output), nil))
-	stream := pulse.NewKey[pulse.Stream[int]]("stream")
-	testAdd(t, child, pulse.NewNode("source", "", nil, pulse.Provides(stream), nil))
-	testAdd(t, child, pulse.NewNode("consume", "", pulse.Requires(stream), nil, nil))
-	if err := pulse.Sub(parent, "mount", "", []pulse.SubBind{pulse.In(parentInput, childInput), pulse.Fix(fixed, 11)}, child); err != nil {
+	testAdd(t, child, flow.NewNode("work", "", flow.Requires(childInput, fixed), flow.Provides(output), nil))
+	stream := flow.NewKey[flow.Stream[int]]("stream")
+	testAdd(t, child, flow.NewNode("source", "", nil, flow.Provides(stream), nil))
+	testAdd(t, child, flow.NewNode("consume", "", flow.Requires(stream), nil, nil))
+	if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.In(parentInput, childInput), flow.Fix(fixed, 11)}, child); err != nil {
 		t.Fatal(err)
 	}
 	def, err := inspectDefinition(parent, NewCodecs().snapshot())
@@ -38,15 +39,15 @@ func scopeBindingState(t *testing.T) (*runState, *transactionSession, pulse.Chec
 		t.Fatal(err)
 	}
 	root, mount, work := strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)
-	parentKey := pulse.CheckpointKey{Name: parentInput.Name(), Type: reflect.TypeFor[int]()}
-	childKey := pulse.CheckpointKey{Name: childInput.Name(), Type: reflect.TypeFor[int]()}
-	fixedKey := pulse.CheckpointKey{Name: fixed.Name(), Type: reflect.TypeFor[int]()}
-	req := pulse.CheckpointChild{
-		Site: pulse.Site{Graph: "binding-child", Path: "mount"}, Attempt: mount, NodeID: "mount", Graph: "binding-child",
-		Inputs:   []pulse.CheckpointOutput{{Key: childKey, State: pulse.SlotStateReady, Value: 7}, {Key: fixedKey, State: pulse.SlotStateReady, Value: 11}},
-		Bindings: []pulse.CheckpointBinding{{Source: pulse.Site{Graph: "binding-parent"}, Scope: root, Attempt: mount, Parent: parentKey, Child: childKey}},
+	parentKey := flow.CheckpointKey{Name: parentInput.Name(), Type: reflect.TypeFor[int]()}
+	childKey := flow.CheckpointKey{Name: childInput.Name(), Type: reflect.TypeFor[int]()}
+	fixedKey := flow.CheckpointKey{Name: fixed.Name(), Type: reflect.TypeFor[int]()}
+	req := flow.CheckpointChild{
+		Site: flow.Site{Graph: "binding-child", Path: "mount"}, Attempt: mount, NodeID: "mount", Graph: "binding-child",
+		Inputs:   []flow.CheckpointOutput{{Key: childKey, State: flow.SlotStateReady, Value: 7}, {Key: fixedKey, State: flow.SlotStateReady, Value: 11}},
+		Bindings: []flow.CheckpointBinding{{Source: flow.Site{Graph: "binding-parent"}, Scope: root, Attempt: mount, Parent: parentKey, Child: childKey}},
 	}
-	rootHash, err := def.inputsFingerprint(def.root, []pulse.CheckpointOutput{{Key: parentKey, State: pulse.SlotStateReady, Value: 7}})
+	rootHash, err := def.inputsFingerprint(def.root, []flow.CheckpointOutput{{Key: parentKey, State: flow.SlotStateReady, Value: 7}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,12 +64,12 @@ func scopeBindingState(t *testing.T) (*runState, *transactionSession, pulse.Chec
 	if err != nil {
 		t.Fatal(err)
 	}
-	values, err := def.encodeOutputs([]pulse.CheckpointOutput{{Key: pulse.CheckpointKey{Name: output.Name(), Type: reflect.TypeFor[int]()}, State: pulse.SlotStateReady, Value: 18}})
+	values, err := def.encodeOutputs([]flow.CheckpointOutput{{Key: flow.CheckpointKey{Name: output.Name(), Type: reflect.TypeFor[int]()}, State: flow.SlotStateReady, Value: 18}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	state.record.Scopes[mount] = ScopeRecord{Graph: req.Graph, Path: req.Site.Path, Inputs: inputHash, Nodes: map[string]NodeRecord{
-		"work": {NodeID: "work", Attempt: work, Reason: string(pulse.NodeCompleted), Outputs: values},
+		"work": {NodeID: "work", Attempt: work, Reason: string(flow.NodeCompleted), Outputs: values},
 	}}
 	session.base = &state.record
 	return state, session, req
@@ -131,7 +132,7 @@ func TestScopeBindingPreservesFailedSource(t *testing.T) {
 	state.record.Attempts[failed] = AttemptRecord{Parent: req.Attempt, NodeID: "source", Index: 1, Limit: 1, State: AttemptFailed}
 	before := cloneRecord(state.record)
 	records, err := state.openChild(t.Context(), req)
-	var failure *pulse.CheckpointScopeFailure
+	var failure *pulseerrors.CheckpointScopeFailure
 	if !errors.As(err, &failure) || failure.Scope != req.Attempt || errors.Is(err, ErrConflict) || records != nil {
 		t.Fatalf("failed source lost its scope failure classification: records=%v err=%v", records, err)
 	}

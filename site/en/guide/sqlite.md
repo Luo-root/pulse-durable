@@ -1,12 +1,12 @@
 # SQLite tutorial
 
-This page describes the current development branch's breaking `Initialize`/`Apply` API, requiring **Go 1.26+** and **Pulse v0.5.2**; it does not describe a published release. `Session.Save` and `RunOptions.RequireDelta` have been removed. All official backends implement the new protocol, with no optional delta mode or full-record write fallback. The example uses `durable.New` and Runtime Run/Resume without an opt-in.
+This page describes the current development branch's breaking `Initialize`/`Apply` API, requiring **Go 1.26+**; it does not describe a published release. `Session.Save` and `RunOptions.RequireDelta` have been removed. All official backends implement the new protocol, with no optional delta mode or full-record write fallback. The example uses `durable.New` and Runtime Run/Resume without an opt-in.
 
-sqlitestore/go.mod now pins downloadable root development commit `v0.1.1-0.20261108162459-ccc90d4b53c3`, including this round's root contract. This is a development commit, not a tag. Current root and SQLite source passed real-database validation and three-process runs of both language tutorials. The complete sqlitestore development pin is `v0.1.1-0.20261108164227-4babad07420f`, downloadable and validated by independent consumer build/race checks without replace; it is not a formal tag. Validate local checkouts per [Contributing](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md), and check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for tag status.
+See the module `go.mod` for the Pulse and Durable dependencies used by standalone builds. Follow [Installation](installation.md) for a source workspace that includes the root module and backend.
 
 ## 1. Install the independent module
 
-In a new local directory:
+Initialize a module in a new directory. The commands below install an earlier development version. Use the workspace from the installation guide for current source.
 
 ```sh
 mkdir durable-sqlite

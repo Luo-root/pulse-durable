@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 const (
@@ -90,7 +90,7 @@ func fingerprint(s string) bool {
 }
 
 // NewTask 准备实际输入，不调用 Run、存储或执行业务。
-func NewTask(ctx context.Context, id Identity, taskType, version string, g *pulse.Graph, in pulse.Inputs, codecs *durable.Codecs) (Task, error) {
+func NewTask(ctx context.Context, id Identity, taskType, version string, g *flow.Graph, in flow.Inputs, codecs *durable.Codecs) (Task, error) {
 	if !text(id.Namespace) || !text(id.RunID) || !text(taskType) || !text(version) {
 		return Task{}, ErrInvalid
 	}

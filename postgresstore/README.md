@@ -6,11 +6,11 @@
 
 根包 `BuildHistoryCompressionBatch` 已实现权威记录重规划、完整旧对象精确 CAS 删除、同批 AppliedRevision/CommitIndex 与恢复闭包；这不表示本后端首次权威证据物化或完整语义压缩维护入口已交付。`PlanHistoryCompression` 仍只读且 `Executable=false`；首次物化与指定位置派生回放尚未完成，注入快照测试仅验读取边界。
 
-go.mod 已固定可下载根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3`，它包含本轮根包契约，是公开提交伪版本而非发布 tag。当前根与独立 PostgreSQL 源码实库及中英文教程三进程验证已通过；完整 postgresstore 开发 pin 为 `v0.1.1-0.20261108164227-4babad07420f`，已可下载并通过无 replace 的独立消费者构建与 race 检查；它不是发布 tag。
+本模块的 `go.mod` 记录独立构建验证使用的 Pulse 和 Durable 依赖。
 
-可选 PostgreSQL 后端，实现 Durable `Store` / `Session`，使用 `pgx/v5` 与 `pgxpool`。当前 API 以源码 checkout 为准，要求 **Go 1.26+**、**Pulse v0.5.2**。
+可选 PostgreSQL 后端，实现 Durable `Store` / `Session`，使用 `pgx/v5` 与 `pgxpool`。当前 API 以源码 checkout 为准，要求 **Go 1.26+**。
 
-当前公开开发提交不是正式 tag，安装命令如下；状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准：
+以下为先前验证的开发组合。当前源码接入使用下方安装页中的工作区。
 
 ```sh
 go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
@@ -40,11 +40,11 @@ This page describes the current unreleased checkout. Ordinary `Initialize` creat
 
 Root `BuildHistoryCompressionBatch` provides authoritative-record replanning, exact CAS deletion using complete old objects, same-batch AppliedRevision/CommitIndex, and recovery closure. This does not establish delivery of first authoritative backend evidence materialization or a complete semantic-compression maintenance entry point. `PlanHistoryCompression` remains read-only with `Executable=false`. First materialization and positioned derived replay remain unfinished; injected snapshots test read boundaries only.
 
-go.mod now pins downloadable root development commit `v0.1.1-0.20261108162459-ccc90d4b53c3`, which includes this round's root contract. It is a public commit pseudo-version, not a release tag. Current root and standalone PostgreSQL source passed real-database validation, including three-process runs of both language tutorials. The complete postgresstore development pin is `v0.1.1-0.20261108164227-4babad07420f`, downloadable and validated by independent consumer build/race checks without replace; it is not a release tag.
+See the module `go.mod` for the Pulse and Durable dependencies used by standalone builds.
 
-This optional PostgreSQL backend implements Durable `Store` / `Session` with `pgx/v5` and `pgxpool`. The current API is defined by this source checkout, requiring **Go 1.26+**, **Pulse v0.5.2**.
+This optional PostgreSQL backend implements Durable `Store` / `Session` with `pgx/v5` and `pgxpool`. The current API is defined by this source checkout, requiring **Go 1.26+**.
 
-The public development commits above are installable and are not formal release tags. Check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for tag status.
+Use the workspace in the installation guide below for current source.
 
 - [Complete PostgreSQL tutorial](../site/en/guide/postgresql.md): database permissions, environment DSN, complete Run/Resume program, persistent output reading, Initialize/Apply/Load and Codec, connections and shutdown.
 - [Installation and versions](../site/en/guide/installation.md): current root development pin, submodule source validation, and release boundaries.

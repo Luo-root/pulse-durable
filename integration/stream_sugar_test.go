@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestManagedSugarRecoveryAcrossProcessExit(t *testing.T) {
@@ -105,24 +106,24 @@ func TestMessageBatchClearsSendAtCursorAcrossProcessExit(t *testing.T) {
 	}
 }
 
-func dependencyCursorGraph(t *testing.T, dir string) *pulse.Graph {
+func dependencyCursorGraph(t *testing.T, dir string) *flow.Graph {
 	t.Helper()
-	g, err := pulse.New("dependency-cursor", "")
+	g, err := flow.New("dependency-cursor", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, output := pulse.NewKey[pulse.Stream[int]]("input"), pulse.NewKey[pulse.Stream[int]]("output")
-	if err := pulse.ProduceStream(g, "source", "", input, func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	input, output := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output")
+	if err := flow.ProduceStream(g, "source", "", input, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		if writer.Position().Sequence == 0 {
 			return writer.SendAt(1, 1)
 		}
 		return nil
-	}, pulse.WithStreamSource("input/1", true)); err != nil {
+	}, flow.WithStreamSource("input/1", true)); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("transform", "", pulse.Requires(input), pulse.Provides(output), func(rc *pulse.RunCtx) error {
+	if err := g.Add(flow.NewNode("transform", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 		logCall(dir, "transform")
-		writer, err := pulse.OpenStream(rc, output, pulse.WithBuffer(2), pulse.WithStreamSource("output/1", true))
+		writer, err := flow.OpenStream(rc, output, flow.WithBuffer(2), flow.WithStreamSource("output/1", true))
 		if err != nil {
 			return err
 		}
@@ -131,7 +132,7 @@ func dependencyCursorGraph(t *testing.T, dir string) *pulse.Graph {
 				return err
 			}
 		}
-		stream, err := pulse.Get(rc, input)
+		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
 		}
@@ -146,14 +147,14 @@ func dependencyCursorGraph(t *testing.T, dir string) *pulse.Graph {
 			if err != nil {
 				return err
 			}
-			if err := pulse.HandleMessage(rc, delivery, func(_ *pulse.RunCtx, value int) error { return writer.Send(value * 10) }); err != nil {
+			if err := flow.HandleMessage(rc, delivery, func(_ *flow.RunCtx, value int) error { return writer.Send(value * 10) }); err != nil {
 				return err
 			}
 		}
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.ConsumeStream(g, "sink", "", output, func(_ *pulse.RunCtx, value int) error {
+	if err := flow.ConsumeStream(g, "sink", "", output, func(_ *flow.RunCtx, value int) error {
 		name := fmt.Sprintf("value-%d", value)
 		if value == -1 {
 			name = "prefix"
@@ -181,12 +182,12 @@ func TestManagedSugarProcessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := pulse.New("sugar-recovery", "单支停止后其它支继续并真实恢复")
+	g, err := flow.New("sugar-recovery", "单支停止后其它支继续并真实恢复")
 	if err != nil {
 		t.Fatal(err)
 	}
-	numbers, left, right := pulse.NewKey[pulse.Stream[int]]("numbers"), pulse.NewKey[pulse.Stream[int]]("left"), pulse.NewKey[pulse.Stream[int]]("right")
-	if err := pulse.ProduceStream(g, "source", "可续读来源", numbers, func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	numbers, left, right := flow.NewKey[flow.Stream[int]]("numbers"), flow.NewKey[flow.Stream[int]]("left"), flow.NewKey[flow.Stream[int]]("right")
+	if err := flow.ProduceStream(g, "source", "可续读来源", numbers, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		logCall(dir, "source")
 		for value := int(writer.Position().Sequence) + 1; value <= 3; value++ {
 			if err := writer.SendAt(value, value); err != nil {
@@ -194,26 +195,26 @@ func TestManagedSugarProcessHelper(t *testing.T) {
 			}
 		}
 		return nil
-	}, pulse.WithBuffer(4), pulse.WithStreamSource("sugar/integers", true)); err != nil {
+	}, flow.WithBuffer(4), flow.WithStreamSource("sugar/integers", true)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.TeeStream(g, "tee", "复制两路", numbers, pulse.Keys(left, right), pulse.WithBuffer(1)); err != nil {
+	if err := flow.TeeStream(g, "tee", "复制两路", numbers, flow.Keys(left, right), flow.WithBuffer(1)); err != nil {
 		t.Fatal(err)
 	}
-	consume := func(key pulse.Key[pulse.Stream[int]], id string, stop bool) {
-		if err := pulse.ConsumeStream(g, id, "保存显式状态", key, func(rc *pulse.RunCtx, value int) error {
-			sum, _, err := pulse.GetMessageState[int](rc, "sum")
+	consume := func(key flow.Key[flow.Stream[int]], id string, stop bool) {
+		if err := flow.ConsumeStream(g, id, "保存显式状态", key, func(rc *flow.RunCtx, value int) error {
+			sum, _, err := flow.GetMessageState[int](rc, "sum")
 			if err != nil {
 				return err
 			}
-			if err := pulse.SetMessageState(rc, "sum", sum+value); err != nil {
+			if err := flow.SetMessageState(rc, "sum", sum+value); err != nil {
 				return err
 			}
 			if stop {
-				return pulse.ErrStreamStopped
+				return pulseerrors.ErrStreamStopped
 			}
 			return nil
-		}, pulse.WithMessageHandling(pulse.WithMessageRetry(2, 0))); err != nil {
+		}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -223,9 +224,9 @@ func TestManagedSugarProcessHelper(t *testing.T) {
 	defer cancel()
 	opts := durable.RunOptions{RunID: "stream-run", Version: "sugar/1"}
 	if phase == "run" {
-		_, err = rt.Run(ctx, g, pulse.Inputs{}, opts)
+		_, err = rt.Run(ctx, g, flow.Inputs{}, opts)
 	} else {
-		_, err = rt.Resume(ctx, g, pulse.Inputs{}, opts)
+		_, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 	}
 	if err != nil {
 		t.Fatal(err)

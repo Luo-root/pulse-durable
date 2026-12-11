@@ -3,8 +3,8 @@ module github.com/Luo-root/pulse-durable/postgresstore
 go 1.26.0
 
 require (
-	github.com/Luo-root/pulse v0.5.2
-	github.com/Luo-root/pulse-durable v0.1.1-0.20261108162459-ccc90d4b53c3
+	github.com/Luo-root/pulse v0.5.3-0.20261210130735-b6a8c0962c4c
+	github.com/Luo-root/pulse-durable v0.1.1-0.20261210105757-12e37e1e443a
 	github.com/jackc/pgx/v5 v5.11.0
 )
 

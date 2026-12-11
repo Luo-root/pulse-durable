@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 const recoveryExit = 73
@@ -308,15 +309,15 @@ func TestSQLiteRecoveryHelper(t *testing.T) {
 	c, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	opts := durable.RunOptions{RunID: "recovery", Version: "sqlite-recovery/1"}
-	var e *pulse.Execution
+	var e *flow.Execution
 	if phase == "run" {
-		e, err = rt.Run(c, g, pulse.Inputs{}, opts)
+		e, err = rt.Run(c, g, flow.Inputs{}, opts)
 	} else {
-		e, err = rt.Resume(c, g, pulse.Inputs{}, opts)
+		e, err = rt.Resume(c, g, flow.Inputs{}, opts)
 	}
 	if phase == "run" && strings.HasPrefix(scenario, "uncertain-") {
-		var checkpoint *pulse.CheckpointError
-		if !errors.Is(err, uncertainApply) || !errors.As(err, &checkpoint) || e == nil || e.Snapshot().Graph.Status != pulse.GraphStatusFailed {
+		var checkpoint *pulseerrors.CheckpointError
+		if !errors.Is(err, uncertainApply) || !errors.As(err, &checkpoint) || e == nil || e.Snapshot().Graph.Status != flow.GraphStatusFailed {
 			t.Fatalf("committed Apply error was swallowed: %v", err)
 		}
 		os.Exit(recoveryExit)
@@ -331,8 +332,8 @@ func TestSQLiteRecoveryHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(scenario) > 0 && !strings.Contains(scenario, "message") && !strings.HasPrefix(scenario, "stream-") {
-		value, state, err := pulse.ReadOutput(e, key)
-		if err != nil || state != pulse.SlotStateReady || value != 12 {
+		value, state, err := flow.ReadOutput(e, key)
+		if err != nil || state != flow.SlotStateReady || value != 12 {
 			t.Fatalf("output=%d state=%s error=%v", value, state, err)
 		}
 	}
@@ -341,64 +342,64 @@ func TestSQLiteRecoveryHelper(t *testing.T) {
 	}
 }
 
-func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*pulse.Graph, pulse.Key[int]) {
+func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*flow.Graph, flow.Key[int]) {
 	t.Helper()
-	g, err := pulse.New("sqlite-chain", "")
+	g, err := flow.New("sqlite-chain", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	one, two, result := pulse.NewKey[int]("one"), pulse.NewKey[int]("two"), pulse.NewKey[int]("result")
-	add := func(n *pulse.Node) {
+	one, two, result := flow.NewKey[int]("one"), flow.NewKey[int]("two"), flow.NewKey[int]("result")
+	add := func(n *flow.Node) {
 		if err := g.Add(n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(pulse.NewNode("first", "", nil, pulse.Provides(one), func(rc *pulse.RunCtx) error {
+	add(flow.NewNode("first", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "first", "call\n"); err != nil {
 			return err
 		}
-		return pulse.Set(rc, one, 10)
+		return flow.Set(rc, one, 10)
 	}))
-	add(pulse.NewNode("work", "", pulse.Requires(one), pulse.Provides(two), func(rc *pulse.RunCtx) error {
+	add(flow.NewNode("work", "", flow.Requires(one), flow.Provides(two), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "work", "call\n"); err != nil {
 			return err
 		}
 		if (scenario == "retry-failed" && phase == "run") || scenario == "retry-exhausted" {
 			return errors.New("retryable business failure")
 		}
-		v, err := pulse.Get(rc, one)
+		v, err := flow.Get(rc, one)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, two, v+1)
+		return flow.Set(rc, two, v+1)
 	}))
-	add(pulse.NewNode("tail", "", pulse.Requires(two), pulse.Provides(result), func(rc *pulse.RunCtx) error {
+	add(flow.NewNode("tail", "", flow.Requires(two), flow.Provides(result), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "tail", "call\n"); err != nil {
 			return err
 		}
-		v, err := pulse.Get(rc, two)
+		v, err := flow.Get(rc, two)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, v+1)
+		return flow.Set(rc, result, v+1)
 	}))
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	if strings.HasPrefix(scenario, "sub-") || strings.HasPrefix(scenario, "retry-") {
-		parent, err := pulse.New("sqlite-parent", "")
+		parent, err := flow.New("sqlite-parent", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := pulse.NewKey[int]("out")
-		var aspects []pulse.Aspect
+		out := flow.NewKey[int]("out")
+		var aspects []flow.Aspect
 		if strings.HasPrefix(scenario, "retry-") {
-			aspects = append(aspects, pulse.Retry(2, 0))
+			aspects = append(aspects, flow.Retry(2, 0))
 		}
-		if err := pulse.Sub(parent, "mount", "", []pulse.SubBind{pulse.Out(result, out)}, g, aspects...); err != nil {
+		if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(result, out)}, g, aspects...); err != nil {
 			t.Fatal(err)
 		}
-		if err := parent.DeclareOutput(pulse.NewPort(out)); err != nil {
+		if err := parent.DeclareOutput(flow.NewPort(out)); err != nil {
 			t.Fatal(err)
 		}
 		return parent, out
@@ -406,18 +407,18 @@ func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*pulse.Gr
 	return g, result
 }
 
-func streamRecoveryGraph(t testing.TB, dir string) *pulse.Graph {
+func streamRecoveryGraph(t testing.TB, dir string) *flow.Graph {
 	t.Helper()
-	g, err := pulse.New("sqlite-stream", "")
+	g, err := flow.New("sqlite-stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := pulse.NewKey[pulse.Stream[int]]("input")
-	if err := g.Add(pulse.NewNode("source", "", nil, pulse.Provides(input), func(rc *pulse.RunCtx) error {
+	input := flow.NewKey[flow.Stream[int]]("input")
+	if err := g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "source", "call\n"); err != nil {
 			return err
 		}
-		w, err := pulse.OpenStream(rc, input, pulse.WithBuffer(4), pulse.WithStreamSource("integers", true))
+		w, err := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("integers", true))
 		if err != nil {
 			return err
 		}
@@ -437,8 +438,8 @@ func streamRecoveryGraph(t testing.TB, dir string) *pulse.Graph {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("processor", "", pulse.Requires(input), nil, func(rc *pulse.RunCtx) error {
-		stream, err := pulse.Get(rc, input)
+	if err := g.Add(flow.NewNode("processor", "", flow.Requires(input), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
 		}
@@ -450,15 +451,15 @@ func streamRecoveryGraph(t testing.TB, dir string) *pulse.Graph {
 			if err != nil {
 				return err
 			}
-			if err := pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error {
+			if err := flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, value int) error {
 				if err := audit(dir, "message", fmt.Sprintf("%d\n", value)); err != nil {
 					return err
 				}
-				sum, _, err := pulse.GetMessageState[int](rc, "sum")
+				sum, _, err := flow.GetMessageState[int](rc, "sum")
 				if err != nil {
 					return err
 				}
-				return pulse.SetMessageState(rc, "sum", sum+value)
+				return flow.SetMessageState(rc, "sum", sum+value)
 			}); err != nil {
 				return err
 			}

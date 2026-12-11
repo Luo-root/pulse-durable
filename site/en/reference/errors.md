@@ -1,6 +1,6 @@
 # Error handling
 
-Use this page to decide what to do after Run/Resume fails. Identify reliable checkpoint failures before checking individual causes. Error text or a single underlying sentinel cannot determine business success.
+Use this page to decide what to do after Run/Resume fails. Identify reliable checkpoint failures before checking individual causes. Error text or a single underlying sentinel cannot determine business success. `pulseerrors` refers to `github.com/Luo-root/pulse/core/errors`.
 
 ## Error categories
 
@@ -10,22 +10,22 @@ Use this page to decide what to do after Run/Resume fails. Identify reliable che
 | `durable.ErrBusy` | An active session owns the RunID during Acquire | Coordinate with the existing owner; Acquire does not wait for an owned run to release, but connection capacity and network checks may wait; deleting lock files does not resolve contention |
 | `durable.ErrNotFound` | Resume loads a RunID with no record | Check the original storage and identity; continue Run only after confirming that this new Run never established its initial record, without automatic fallback |
 | `durable.ErrConflict` | Existing RunID, or mismatched root recovery identity, Version, definition, or inputs; also registration and CAS conflicts | Check original contracts and the method; do not overwrite old records |
-| `*pulse.CheckpointError` | Reliable Store, Codec, recovery protocol, or callback operation fails | Stop this execution and resolve the cause; choose Run or Resume using the record prerequisites below |
+| `*pulseerrors.CheckpointError` | Reliable Store, Codec, recovery protocol, or callback operation fails | Stop this execution and resolve the cause; choose Run or Resume using the record prerequisites below |
 | Host cancellation or deadline | The current host context was actually canceled or expired | Use a valid new context and choose Run or Resume using the record prerequisites below; preserve the original identity and compatible conditions |
-| Real business failure | A node or business Aspect returns a real error; a confirmed scope failure returns `*pulse.CheckpointScopeFailure` during recovery (original error identity is not persisted) | Consume the existing Retry budget; Resume does not replenish it after final failure |
+| Real business failure | A node or business Aspect returns a real error; a confirmed scope failure returns `*pulseerrors.CheckpointScopeFailure` during recovery (original error identity is not persisted) | Consume the existing Retry budget; Resume does not replenish it after final failure |
 
-A `CheckpointError` cause chain may also match `ErrConflict`, `context.Canceled`, or `pulse.ErrSkipped`. For example, a CAS conflict at a reliable-save boundary remains a reliable failure. Do not downgrade it to an ordinary argument conflict or normal skip. Normal root Run/Resume identity conflicts, missing records, and ownership contention retain their original categories.
+A `CheckpointError` cause chain may also match `ErrConflict`, `context.Canceled`, or `pulseerrors.ErrSkipped`. For example, a CAS conflict at a reliable-save boundary remains a reliable failure. Do not downgrade it to an ordinary argument conflict or normal skip. Normal root Run/Resume identity conflicts, missing records, and ownership contention retain their original categories.
 
 ## Check with errors.Is/As
 
-Do not rely on `err == durable.ErrBusy` or parse display text. This local classifier needs imports for `errors`, `pulse`, and `durable`. Its labels help the host choose handling paths; they do not replace execution result or context checks.
+Do not rely on `err == durable.ErrBusy` or parse display text. This local classifier needs imports for `errors`, `pulseerrors`, and `durable`. Check the execution result and context alongside the labels.
 
 ```go
 func classify(err error) string {
 	if err == nil {
 		return "success"
 	}
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	if errors.As(err, &checkpoint) {
 		return "checkpoint failure"
 	}
@@ -71,7 +71,7 @@ Later errors do not roll back confirmed results. A Session close failure is also
 
 Normal skip means no value and is a business outcome that can finish successfully. Reliable checkpoint failure means execution cannot be safely confirmed or restored. These meanings are distinct.
 
-If a Store, Codec, or recovery callback cause chain contains `pulse.ErrSkipped`, the surrounding `CheckpointError` still means failure. A parent Retry cannot treat a reliable failure as an ordinary business error and keep retrying. Even an outer business Aspect that swallows the inner error cannot make the whole execution succeed. Do not use a lone `errors.Is(err, pulse.ErrSkipped)` branch to downgrade such failures to skip.
+If a Store, Codec, or recovery callback cause chain contains `pulseerrors.ErrSkipped`, the surrounding `CheckpointError` still means failure. A parent Retry cannot treat a reliable failure as an ordinary business error and keep retrying. Even an outer business Aspect that swallows the inner error cannot make the whole execution succeed. Do not use a lone `errors.Is(err, pulseerrors.ErrSkipped)` branch to downgrade such failures to skip.
 
 Reading an outlet from a failed execution returns the failure cause, a zero value, and an empty state. Do not treat that zero value as normal absence. A normally skipped outlet returns a zero value, `skipped`, and nil error.
 

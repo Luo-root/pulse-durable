@@ -1,8 +1,8 @@
 # PostgreSQL tutorial
 
-This page describes the current unreleased checkout's breaking `Initialize`/`Apply` API, requiring **Go 1.26+** and **Pulse v0.5.2**. Real-database validation of the workspace combining current root and standalone PostgreSQL source passed; this establishes neither publication nor independent installation of the new API. `Session.Save` and `RunOptions.RequireDelta` have been removed. All official backends use the new protocol without optional delta mode or full-record fallback. `durable.New` and Runtime Run/Resume require no opt-in.
+This page describes the current unreleased checkout's breaking `Initialize`/`Apply` API, requiring **Go 1.26+**. Real-database validation of the workspace combining current root and standalone PostgreSQL source passed; this establishes neither publication nor independent installation of the new API. `Session.Save` and `RunOptions.RequireDelta` have been removed. All official backends use the new protocol without optional delta mode or full-record fallback. `durable.New` and Runtime Run/Resume require no opt-in.
 
-postgresstore/go.mod now pins downloadable root development commit `v0.1.1-0.20261108162459-ccc90d4b53c3`, including this round's root contract. This is a development commit, not a tag. Current root and standalone PostgreSQL source passed real-database validation and three-process runs of both language tutorials. The complete postgresstore development pin is `v0.1.1-0.20261108164227-4babad07420f`, downloadable and validated by independent consumer build/race checks without replace; it is not a formal tag. Validate local checkouts per [Contributing](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md), and check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for tag status.
+See the module `go.mod` for the Pulse and Durable dependencies used by standalone builds. Follow [Installation](installation.md) for a source workspace that includes the root module and backend.
 
 ## 1. Prepare a database and install modules
 

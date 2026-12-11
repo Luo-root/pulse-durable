@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -50,18 +50,18 @@ func ExampleRuntime_Run_observation() {
 	if err != nil {
 		panic(err)
 	}
-	g, err := pulse.New("observed-retry", "自动记录真实重试")
+	g, err := flow.New("observed-retry", "自动记录真实重试")
 	if err != nil {
 		panic(err)
 	}
 	calls := 0
-	if err := g.Add(pulse.NewNode("work", "失败一次后成功", nil, nil, func(*pulse.RunCtx) error {
+	if err := g.Add(flow.NewNode("work", "失败一次后成功", nil, nil, func(*flow.RunCtx) error {
 		calls++
 		if calls == 1 {
 			return errors.New("temporary business failure")
 		}
 		return nil
-	}, pulse.Retry(3, 0))); err != nil {
+	}, flow.Retry(3, 0))); err != nil {
 		panic(err)
 	}
 	const runID = "observation-example"
@@ -72,18 +72,18 @@ func ExampleRuntime_Run_observation() {
 	if err != nil {
 		panic(err)
 	}
-	_, err = runtime.Run(ctx, g, pulse.Inputs{}, durable.RunOptions{
-		RunID: runID, Version: "business/1", ExecOptions: []pulse.ExecOption{pulse.WithExecObserver(observer)},
+	_, err = runtime.Run(ctx, g, flow.Inputs{}, durable.RunOptions{
+		RunID: runID, Version: "business/1", ExecOptions: []flow.ExecOption{flow.WithExecObserver(observer)},
 	})
 	if err != nil {
 		panic(err)
 	}
 	for _, record := range sink.Snapshot() {
-		phase, _ := observe.Get[string](record.Attrs, pulse.AttrAspectPhase)
-		if record.Event == observe.EventAspect && phase == string(pulse.AspectAttemptStarted) {
+		phase, _ := observe.Get[string](record.Attrs, flow.AttrAspectPhase)
+		if record.Event == observe.EventAspect && phase == string(flow.AspectAttemptStarted) {
 			id, _ := observe.Get[string](record.Attrs, durable.AttrRunID)
-			attempt, _ := observe.Get[int64](record.Attrs, pulse.AttrAttempt)
-			origin, _ := observe.Get[string](record.Attrs, pulse.AttrAttemptOrigin)
+			attempt, _ := observe.Get[int64](record.Attrs, flow.AttrAttempt)
+			origin, _ := observe.Get[string](record.Attrs, flow.AttrAttemptOrigin)
 			fmt.Printf("run=%s attempt=%d origin=%s\n", id, attempt, origin)
 		}
 	}

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func semanticRecoveryFixture(t *testing.T, record RunRecord, summary HistorySummary) RunRecord {
@@ -28,10 +28,10 @@ func semanticRecoveryFixture(t *testing.T, record RunRecord, summary HistorySumm
 	return record
 }
 
-func retryRecoveryFixture(t *testing.T, limit int, retainActive bool) (streamProtocol, pulse.CheckpointAttemptRequest, string) {
+func retryRecoveryFixture(t *testing.T, limit int, retainActive bool) (streamProtocol, flow.CheckpointAttemptRequest, string) {
 	t.Helper()
 	p := newStreamProtocol(t)
-	request := pulse.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "aspect/0", Limit: limit}
+	request := flow.CheckpointAttemptRequest{Site: p.site, Parent: p.processor.Scope, NodeID: "processor", Boundary: "aspect/0", Limit: limit}
 	var ids []string
 	for i := 0; i < 2; i++ {
 		a, err := p.s.openAttempt(t.Context(), request)
@@ -192,8 +192,8 @@ func TestCompressionRecoveryManagedWitnessAndOldMessageReject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.s.commitMessage(t.Context(), pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: a.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}, State: []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 1}}}); err != nil {
+	if err := p.s.commitMessage(t.Context(), flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: a.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}, State: []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 1}}}); err != nil {
 		t.Fatal(err)
 	}
 	r := CloneRecord(p.s.record)
@@ -229,8 +229,8 @@ func TestCompressionRecoveryManagedWitnessAndOldMessageReject(t *testing.T) {
 	if err := p.s.failMessage(t.Context(), a.Attempt.Scope); err == nil {
 		t.Fatal("pruned message could fail again")
 	}
-	if err := p.s.commitMessage(t.Context(), pulse.CheckpointMessageCommit{Site: p.site, Scope: r.RootScope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}}); err == nil {
+	if err := p.s.commitMessage(t.Context(), flow.CheckpointMessageCommit{Site: p.site, Scope: r.RootScope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}}}); err == nil {
 		t.Fatal("pruned message could be acknowledged again")
 	}
 	changed := CloneRecord(r)
@@ -251,8 +251,8 @@ func TestCompressionRecoveryManagedWitnessAndOldMessageReject(t *testing.T) {
 	if len(m.State) != 1 || m.State[0].Value != 1 {
 		t.Fatal("compressed Managed State lost")
 	}
-	if err := p.s.commitMessage(t.Context(), pulse.CheckpointMessageCommit{Site: p.site, Scope: r.RootScope, Attempt: m.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 2}}, State: []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 3}}}); err != nil {
+	if err := p.s.commitMessage(t.Context(), flow.CheckpointMessageCommit{Site: p.site, Scope: r.RootScope, Attempt: m.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 2}}, State: []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := (&runState{record: CloneRecord(p.s.record), def: p.s.def}).validateLoaded(); err != nil {

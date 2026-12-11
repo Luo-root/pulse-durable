@@ -1,6 +1,6 @@
 # 安装
 
-本文说明当前**未发 tag 的开发源码**与公开安装版本的关系，需要 **Go 1.26+**，根模块的 Pulse 依赖见 `go.mod`。现行存储契约包含无格式号领域记录、wire `2`、snapshot envelope `2` 与 Task 顶层 protocol `2` / payload_format `1`。本轮根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3` 已由 `go list -m` 解析并可下载，对应完整 Hash `ccc90d4b53c318696328cf0fbed7f876e996b7a8`；它是公开提交伪版本，不是发布 tag。子模块 go.mod 已固定该根依赖；SQLite/独立 PostgreSQL 已解析为 `v0.1.1-0.20261108164227-4babad07420f`，distributed 为 `v0.0.0-20261108164227-4babad07420f`，对应完整 Hash `4babad07420f7114729455eaf7fcff9ee5818002`。这些同为开发提交而非 tag；此前源码测试不等于完整下载包已验证。tag 状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准。历史性能页保留测量时的版本。
+Pulse Durable 需要 Go 1.26 或更高版本。这里列出可下载的开发依赖和当前源码的接入方式。正式版本见 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)。
 
 ## 1. 检查前置条件
 
@@ -12,30 +12,31 @@ go version
 
 ## 2. 安装根开发提交与验证子模块源码
 
-根模块可使用已解析的公开开发 pin：
+普通示例和使用 `core/flow`、`core/errors` 的示例可以使用下列公开开发提交。请在同一个模块中指定两项依赖，因为更早的 Durable 仍使用旧的 `Graph.Validate` 签名。
 
 ```sh
 mkdir durable-quickstart
 cd durable-quickstart
 go mod init example.com/durable-quickstart
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
+go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
 ```
 
-按需安装可选模块，完整开发 pin 已由 `go list -m` 解析：
+升级已有应用时，先用旧记录的副本验证 `Resume`。Pulse 类型移入 `core/flow` 后，使用此类类型作为泛型参数的业务键可能有不同的定义指纹，例如 `Payload[pulse.Site]`。即使业务版本、输入及 Codec 相同，`Resume` 也会对指纹不匹配的记录返回 `ErrConflict`。保留原记录及对应的二进制和配置，以便恢复受影响的运行。 [旧记录兼容性跟踪 #163](https://github.com/Luo-root/pulse-durable/issues/163)
+
+要验证当前 SQLite、PostgreSQL 或 Distributed 源码，将应用、Durable 根模块及所需的子模块纳入同一 `go.work`。各子模块的 `go.mod` 记录独立构建所用的 Pulse 和 Durable 依赖。工作区命令见[贡献指南](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)。
+
+### 旧开发版本
+
+此前验证的完整子模块可在一个单独项目中配合其原有依赖安装。以下提交使用收窄前的 Pulse API。
 
 ```sh
+go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
 go get github.com/Luo-root/pulse-durable/sqlitestore@v0.1.1-0.20261108164227-4babad07420f
 go get github.com/Luo-root/pulse-durable/postgresstore@v0.1.1-0.20261108164227-4babad07420f
 go get github.com/Luo-root/pulse-durable/distributed@v0.0.0-20261108164227-4babad07420f
 ```
 
-全新消费者在 `GOWORK=off`、无 replace 下完成下载、四版本核对、Store/Coordinator/worker 接口装配与 snapshot2 检查，`go test -race .` 通过（4.858s）。这是公开开发 pin 的独立消费验证，不是正式 tag 发版或对消费者包运行全部后端实库测试。源码验证见[贡献指南](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)。
-
-根与子模块分别发布，根 pin 不会自动发布子模块。当前使用见 [SQLite](sqlite.md)、[PostgreSQL](postgresql.md) 与[分布式入口](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README.md)。
-
-### 历史开发 pin
-
-旧开发 pin 不提供当前契约，不用于现行示例。历史性能页面保留当时测量版本；当前根开发 pin 以上述可下载提交为准。
+根和子模块分别发布。当前使用见 [SQLite](sqlite.md)、[PostgreSQL](postgresql.md) 与[分布式入口](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README.md)。
 
 ## 3. 核对依赖
 
@@ -43,7 +44,11 @@ go get github.com/Luo-root/pulse-durable/distributed@v0.0.0-20261108164227-4baba
 go list -m github.com/Luo-root/pulse-durable github.com/Luo-root/pulse
 ```
 
-当前根开发安装应解析 `v0.1.1-0.20261108162459-ccc90d4b53c3`、Pulse `v0.5.2`；工作区验证时根模块可指向本地 checkout。子模块 go.mod 已固定该根 pin，完整子模块按上面的开发版本解析。已有项目可能通过 Go 模块版本选择保留更高的依赖，须核对并验证实际组合。安装后不要立即 `go mod tidy`：尚无源码导入时它会移除未使用依赖。
+将结果与第 2 节的版本核对。Go 可能为已有项目选用更高版本。使用源码工作区时，可查看模块实际加载的目录。添加源码后再执行 `go mod tidy`，否则它会移除未使用的依赖。
+
+```sh
+go list -m -f '{{.Dir}}' github.com/Luo-root/pulse-durable github.com/Luo-root/pulse
+```
 
 独立核对模块时，可暂时关闭工作区。PowerShell：
 

@@ -59,7 +59,7 @@ A child scope belongs to its parent node's deepest current attempt. An `active` 
 
 A complete node root attempt has a budget of one. Built-in Retry persists its own index and limit inside that root attempt. Once real business failure exhausts the complete node budget, repeated `Resume` calls cannot replenish retries. Inner success remains active until root confirmation. See [Subgraphs and retries](../guide/subgraphs.md) for the example.
 
-When recovery finds a finally failed node root in the current graph scope, it does not rerun confirmed aliases or reopen failed sources. Before installing restored results, a child scope returns the exact `*pulse.CheckpointScopeFailure{Scope: request.Attempt}` to its parent complete chain. Parent Aspects may catch this business failure; parent Retry still uses its persistent remaining budget. The signal carries no original business error identity or text and does not replace Store, Codec, or validation errors.
+When recovery finds a finally failed node root in the current graph scope, it does not rerun confirmed aliases or reopen failed sources. Before installing restored results, a child scope returns the exact `*pulseerrors.CheckpointScopeFailure{Scope: request.Attempt}` to its parent complete chain. Parent Aspects may catch this business failure; parent Retry still uses its persistent remaining budget. The signal carries no original business error identity or text and does not replace Store, Codec, or validation errors.
 
 Root Resume returns the same business signal after complete validation and legacy partial reconciliation, before decoding root restore results. The returned Execution has not started and its Snapshot remains pending. No restored/GraphStarted event or BeforeStart callback runs, and ReadOutput provides no result. Use Runtime's returned error as the confirmed-failure verdict; a pending snapshot does not authorize continued execution or mean recovery succeeded.
 
@@ -76,7 +76,7 @@ Host cancellation, exit, or reliable failure does not mark an otherwise active a
 | Successful cleanup, optional pass-through outlet without an input | Type zero value, `pending`, nil error |
 | Execution has not finished cleanup | Immediate lifecycle error with no partial value |
 | Failure or real cancellation | Failure cause, zero value, empty state |
-| Undeclared outlet or wrong type | Error wrapping `pulse.ErrUndeclared` |
+| Undeclared outlet or wrong type | Error wrapping `pulseerrors.ErrUndeclared` |
 
 Check `err` first, then handle `state` according to the application. Do not promote normal skip to failure or treat a zero value from a failed read as normal absence. Map, slice, and pointer results are not deep copies; the host owns subsequent concurrent access.
 

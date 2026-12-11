@@ -20,13 +20,7 @@ Outputs are published to downstream nodes after storage confirms the checkpoint 
 
 This page describes the **current unreleased source checkout**, requiring **Go 1.26 or later**. The root module pins its Pulse dependency in `go.mod`. Validate current examples through the source workspace in [Contributing](CONTRIBUTING.md).
 
-Check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for tag status. Downloadable root development commit `v0.1.1-0.20261108162459-ccc90d4b53c3` includes this round's root contract. It is a public commit pseudo-version, not a release tag:
-
-```sh
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
-```
-
-Optional backends are independent modules whose go.mod files pin this root development version. Complete SQLite and standalone PostgreSQL development commits both resolve to `v0.1.1-0.20261108164227-4babad07420f`; distributed resolves to `v0.0.0-20261108164227-4babad07420f`. These are public development pseudo-versions, not release tags. A fresh consumer downloaded the complete modules with `GOWORK=off` and no replace, checked all four versions, and passed interface assembly, snapshot2, and `go test -race .` (4.858s). See [Installation](site/en/guide/installation.md) for commands, [SQLite](site/en/guide/sqlite.md) and [PostgreSQL](site/en/guide/postgresql.md) for complete usage, and [Contributing](CONTRIBUTING.md) for source validation.
+Add compatible Durable and Pulse dependencies to your application's module using the installation guide. SQLite, PostgreSQL, and Distributed each have their own Go module and dependencies. [Installation](site/en/guide/installation.md) · [Contributing](CONTRIBUTING.md)
 
 ## Minimal example
 
@@ -133,7 +127,7 @@ Online documentation: [English](https://luo-root.github.io/pulse-durable/en/) ·
 
 ## Current boundaries
 
-- Supports ordinary values, managed `pulse.Stream[T]`, static child graphs, and persistent node Retry and message retry budgets. `Resume` continues remaining budgets; child results beneath a failed parent attempt are not reused.
+- Supports ordinary values, managed `Stream[T]` from `core/flow`, static child graphs, and persistent node Retry and message retry budgets. `Resume` continues remaining budgets. Results beneath a failed parent attempt stay in the record and cannot be reused.
 - Messages are durably appended before delivery. `HandleMessage` confirms its input, explicit `SetMessageState` snapshot, and outputs in one `ChangeBatch` applied atomically through `Apply`. Recovery reclaims ordinary message values into complete-node staging; publication still waits for complete node confirmation without replaying acknowledged inputs. Active sources must declare `WithStreamSource(id, true)` and continue through `StreamWriter.Position()` and `SendAt`. Completed sources rebuild unacknowledged tails without rerunning the source body.
 - `RunID` and business `Version` must be nonempty UTF-8 text. Invalid text is rejected as an argument error before accessing Store; `Version` does not require SemVer syntax. Recovery needs the same definition, inputs, and encoding contract. Change the business version when changing functions, closures, or Aspect semantics.
 - `filestore` targets one local host and depends on exclusive file locking and atomic replacement within a directory. After taking the lock, Acquire removes strictly matched temporary files left by that run and reports cleanup errors; `.head` references establish authority over committed snapshots and batches. It does not provide distributed leases, dispatch across machines, or a durability guarantee for power loss. `MemoryStore` validates only the in-process protocol.

@@ -6,11 +6,11 @@
 
 根包 `BuildHistoryCompressionBatch` 已实现重规划、完整旧对象精确 CAS 删除、同批 AppliedRevision/CommitIndex 和恢复闭包；这不表示本后端首次权威证据物化或完整语义压缩维护入口已交付。`PlanHistoryCompression` 仍只读且 `Executable=false`；首次物化与指定位置派生回放尚未完成，读取测试的显式注入夹具不等于压缩执行验收。
 
-go.mod 已固定可下载根开发提交 `v0.1.1-0.20261108162459-ccc90d4b53c3`，它包含本轮根包契约，是公开提交伪版本而非发布 tag。当前根与 SQLite 源码实库及中英文教程三进程验证已通过；完整 sqlitestore 开发 pin 为 `v0.1.1-0.20261108164227-4babad07420f`，已可下载并通过无 replace 的独立消费者构建与 race 检查；它不是发布 tag。
+本模块的 `go.mod` 记录独立构建验证使用的 Pulse 和 Durable 依赖。
 
-可选的本机 SQLite 后端，实现 Durable `Store` / `Session` 契约；独立模块使用纯 Go `modernc.org/sqlite v1.60.1`（内嵌 SQLite 3.53.4）。当前 API 以源码 checkout 为准，要求 **Go 1.26+**、**Pulse v0.5.2**。
+可选的本机 SQLite 后端，实现 Durable `Store` / `Session` 契约；独立模块使用纯 Go `modernc.org/sqlite v1.60.1`（内嵌 SQLite 3.53.4）。当前 API 以源码 checkout 为准，要求 **Go 1.26+**。
 
-当前公开开发提交不是正式 tag，安装命令如下；状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准：
+以下为先前验证的开发组合。当前源码接入使用下方安装页中的工作区。
 
 ```sh
 go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
@@ -29,11 +29,11 @@ This page describes the current unreleased checkout. Ordinary `Initialize` creat
 
 Root `BuildHistoryCompressionBatch` provides replanning, exact CAS deletion using complete old objects, same-batch AppliedRevision/CommitIndex, and recovery closure. This does not establish delivery of first authoritative backend evidence materialization or a complete semantic-compression maintenance entry point. `PlanHistoryCompression` remains read-only with `Executable=false`. First materialization and positioned derived replay remain unfinished; explicitly injected read fixtures do not establish compression execution acceptance.
 
-go.mod now pins downloadable root development commit `v0.1.1-0.20261108162459-ccc90d4b53c3`, which includes this round's root contract. It is a public commit pseudo-version, not a release tag. Current root and SQLite source passed real-database validation, including three-process runs of both language tutorials. The complete sqlitestore development pin is `v0.1.1-0.20261108164227-4babad07420f`, downloadable and validated by independent consumer build/race checks without replace; it is not a release tag.
+See the module `go.mod` for the Pulse and Durable dependencies used by standalone builds.
 
-This optional local SQLite backend implements Durable `Store` / `Session` using pure-Go `modernc.org/sqlite v1.60.1` (embedded SQLite 3.53.4). The current API is defined by this source checkout, requiring **Go 1.26+**, **Pulse v0.5.2**.
+This optional local SQLite backend implements Durable `Store` / `Session` using pure-Go `modernc.org/sqlite v1.60.1` (embedded SQLite 3.53.4). The current API is defined by this source checkout, requiring **Go 1.26+**.
 
-The public development commits above are installable and are not formal release tags. Check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for tag status.
+Use the workspace in the installation guide below for current source.
 
 - [SQLite tutorial](../site/en/guide/sqlite.md): the current development branch's Initialize/Apply contract, Runtime usage, and old-layout rejection boundary; not a claim about a published version.
 - [Installation and versions](../site/en/guide/installation.md): current root development pin, submodule source validation, and release boundaries.

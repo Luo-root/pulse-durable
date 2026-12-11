@@ -22,15 +22,15 @@ mkdir distributed-demo
 cd distributed-demo
 go mod init example.com/distributed-demo
 go mod edit -go=1.26.0
-go mod edit -require=github.com/Luo-root/pulse@v0.5.2
-go mod edit -require=github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
+go mod edit -require=github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
+go mod edit -require=github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a
 go mod edit -require=github.com/Luo-root/pulse-durable/distributed@v0.0.0
 go work init . ../pulse-durable ../pulse-durable/distributed
 ```
 
-`v0.0.0` 只是工作区模块的占位版本，不是下载地址。上述 Pulse 与 Durable 版本与当前 [go.mod](go.mod) 一致；根开发 pin `v0.1.1-0.20261108162459-ccc90d4b53c3` 已解析可下载，包含本轮根包契约，是提交伪版本而非发布 tag。完整 distributed 开发 pin 为 `v0.0.0-20261108164227-4babad07420f`，已可下载并通过无 replace 的独立消费者接口装配、snapshot2 和 race 检查。源码联调同时包含示例、当前根 checkout 和 `distributed/`；使用公开根 pin 的独立模块 build/vet 需显式 `GOWORK=off`，本轮四模块 `GOWORK=off` 下载/build/vet/race 已通过，含 standalone PostgreSQL 实库；这些结果不等于完整子模块已正式发布。若已有 `go.work`，保留它并把需要的目录纳入现有工作区，令联调命令的 `GOWORK` 指向该文件，不覆盖已有配置。
+`v0.0.0` 是工作区中的占位版本。源码联调使用当前 Durable 根模块和 `distributed/`。设置 `GOWORK=off` 后可用 `go.mod` 中固定的依赖验证独立构建。已有工作区的项目可把两个目录加入现有 `go.work`。 [go.mod](go.mod)
 
-当前可用公开开发 pin 独立接入（非 tag）：
+以下旧开发提交可在单独项目中配合原有依赖使用。当前页的代码示例使用上面的源码工作区。
 
 ```sh
 go get github.com/Luo-root/pulse-durable/distributed@v0.0.0-20261108164227-4babad07420f
@@ -81,6 +81,7 @@ import (
     d "github.com/Luo-root/pulse-durable/distributed"
     "github.com/Luo-root/pulse-durable/distributed/postgres"
     "github.com/Luo-root/pulse-durable/distributed/worker"
+    flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type Document struct { Text string `json:"text"` }
@@ -99,8 +100,8 @@ func assembly() (d.Assembly, error) {
             if err != nil { return err }
             return pulse.Set(rc, output, v)
         })); err != nil { return d.Assembly{}, err }
-    keys := pulse.NewRegistry()
-    if err = pulse.RegisterKey(keys, input); err != nil { return d.Assembly{}, err }
+    keys := flow.NewRegistry()
+    if err = flow.RegisterKey(keys, input); err != nil { return d.Assembly{}, err }
     codecs := durable.NewCodecs()
     if err = durable.RegisterJSON[Document](codecs, "example/document", "1"); err != nil { return d.Assembly{}, err }
     return d.Assembly{Graph: g, Keys: keys, Codecs: codecs}, nil

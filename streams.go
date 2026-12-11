@@ -5,19 +5,20 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
-func (s *runState) streamHooks() *pulse.CheckpointStreamHooks {
-	return &pulse.CheckpointStreamHooks{Open: s.openStream, Append: s.appendStream, Commit: s.commitMessage,
+func (s *runState) streamHooks() *flow.CheckpointStreamHooks {
+	return &flow.CheckpointStreamHooks{Open: s.openStream, Append: s.appendStream, Commit: s.commitMessage,
 		OpenMessage: s.openMessage, FailMessage: s.failMessage, Finish: s.finishStream}
 }
 
-func (s *runState) streamDeclaration(id StreamIDRecord) (pulse.CheckpointKey, error) {
+func (s *runState) streamDeclaration(id StreamIDRecord) (flow.CheckpointKey, error) {
 	scope, ok := s.record.Scopes[id.Scope]
 	gs := s.def.graphs[location{scope.Graph, scope.Path}]
 	if !ok || gs == nil || id.Group == "" {
-		return pulse.CheckpointKey{}, fmt.Errorf("durable: unknown stream scope or group")
+		return flow.CheckpointKey{}, fmt.Errorf("durable: unknown stream scope or group")
 	}
 	n, ok := gs.nodes[id.NodeID]
 	if ok {
@@ -27,7 +28,7 @@ func (s *runState) streamDeclaration(id StreamIDRecord) (pulse.CheckpointKey, er
 			}
 		}
 	}
-	return pulse.CheckpointKey{}, fmt.Errorf("durable: undeclared stream source")
+	return flow.CheckpointKey{}, fmt.Errorf("durable: undeclared stream source")
 }
 
 func (s *runState) streamReady(ctx context.Context) error {
@@ -37,38 +38,38 @@ func (s *runState) streamReady(ctx context.Context) error {
 	return checkCheckpointContext(ctx)
 }
 
-func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpen) (pulse.CheckpointStreamRecord, error) {
+func (s *runState) openStream(ctx context.Context, req flow.CheckpointStreamOpen) (flow.CheckpointStreamRecord, error) {
 	var done <-chan struct{}
 	if ctx != nil {
 		done = ctx.Done()
 	}
 	if !s.mu.lock(done) {
 		if stopped := s.stoppedError(); stopped != nil {
-			return pulse.CheckpointStreamRecord{}, stopped
+			return flow.CheckpointStreamRecord{}, stopped
 		}
-		return pulse.CheckpointStreamRecord{}, checkCheckpointContext(ctx)
+		return flow.CheckpointStreamRecord{}, checkCheckpointContext(ctx)
 	}
 	defer s.mu.Unlock()
 	if err := s.streamReady(ctx); err != nil {
-		return pulse.CheckpointStreamRecord{}, err
+		return flow.CheckpointStreamRecord{}, err
 	}
 	id := StreamIDRecord{Scope: req.Scope, NodeID: req.NodeID, Key: req.Key.Name, Group: req.Group, Generation: 1}
 	key, err := s.streamDeclaration(id)
 	if err != nil {
-		return pulse.CheckpointStreamRecord{}, err
+		return flow.CheckpointStreamRecord{}, err
 	}
 	if key != req.Key {
-		return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: stream declaration mismatch")
+		return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: stream declaration mismatch")
 	}
-	descriptor, err := s.def.encodeDescriptor(key, pulse.CheckpointStreamDescriptor{ID: id.checkpoint(), Graph: req.Site.Graph,
+	descriptor, err := s.def.encodeDescriptor(key, flow.CheckpointStreamDescriptor{ID: id.checkpoint(), Graph: req.Site.Graph,
 		Path: req.Site.Path, Attempt: req.Attempt, Element: key.Element, Source: req.Source, Capacity: req.Capacity})
 	if err != nil {
-		return pulse.CheckpointStreamRecord{}, err
+		return flow.CheckpointStreamRecord{}, err
 	}
 	a, ok := s.record.Attempts[req.Attempt]
 	scope := s.record.Scopes[req.Scope]
 	if !ok || a.Boundary != "" || a.NodeID != req.NodeID || a.Parent != req.Scope || descriptor.Graph != scope.Graph || descriptor.Path != scope.Path {
-		return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: stream owner does not match its root attempt")
+		return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: stream owner does not match its root attempt")
 	}
 	storageKey := streamKey(id)
 	wasResumed, openedThisRun := s.opened[storageKey]
@@ -77,42 +78,42 @@ func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpe
 		expected := record.Stream
 		descriptor.ID.Generation, descriptor.Terminal, descriptor.Stopped = expected.ID.Generation, expected.Terminal, expected.Stopped
 		if descriptor != expected {
-			return pulse.CheckpointStreamRecord{}, fmt.Errorf("%w: stream source identity changed", ErrConflict)
+			return flow.CheckpointStreamRecord{}, fmt.Errorf("%w: stream source identity changed", ErrConflict)
 		}
 		if err := s.ancestry(req.Attempt, false); err != nil {
-			return pulse.CheckpointStreamRecord{}, err
+			return flow.CheckpointStreamRecord{}, err
 		}
-		if expected.Terminal == string(pulse.StreamFailed) || expected.Terminal == string(pulse.StreamCanceled) {
-			return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: failed stream source cannot reopen")
+		if expected.Terminal == string(flow.StreamFailed) || expected.Terminal == string(flow.StreamCanceled) {
+			return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: failed stream source cannot reopen")
 		}
 		if req.Restore != nil {
 			reference, err := s.def.encodeDescriptor(key, *req.Restore)
 			if err != nil {
-				return pulse.CheckpointStreamRecord{}, err
+				return flow.CheckpointStreamRecord{}, err
 			}
 			if streamKey(reference.ID) != storageKey {
-				return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: restore reference names another source")
+				return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: restore reference names another source")
 			}
 			if err := s.checkStreamReference(s.record, reference); err != nil {
-				return pulse.CheckpointStreamRecord{}, err
+				return flow.CheckpointStreamRecord{}, err
 			}
 		} else {
 			if err := s.activeAttempt(req.Attempt); err != nil {
-				return pulse.CheckpointStreamRecord{}, err
+				return flow.CheckpointStreamRecord{}, err
 			}
 			if expected.Terminal != "" {
-				return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: completed source requires a confirmed node reference")
+				return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: completed source requires a confirmed node reference")
 			}
 		}
 		if expected.Terminal == "" && !expected.Resumable && !openedThisRun {
-			return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: active stream source is not resumable")
+			return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: active stream source is not resumable")
 		}
 	} else {
 		if req.Restore != nil {
-			return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: missing referenced stream")
+			return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: missing referenced stream")
 		}
 		if err := s.activeAttempt(req.Attempt); err != nil {
-			return pulse.CheckpointStreamRecord{}, err
+			return flow.CheckpointStreamRecord{}, err
 		}
 		record.Stream = descriptor
 	}
@@ -124,7 +125,7 @@ func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpe
 		old := headerOf(record)
 		if exists {
 			if record.Stream.ID.Generation == ^uint64(0) {
-				return pulse.CheckpointStreamRecord{}, fmt.Errorf("durable: stream generation exhausted")
+				return flow.CheckpointStreamRecord{}, fmt.Errorf("durable: stream generation exhausted")
 			}
 			record.Stream.ID.Generation++
 		}
@@ -133,7 +134,7 @@ func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpe
 			expected = &old
 		}
 		if err := tx.putStream(storageKey, expected, headerOf(record)); err != nil {
-			return pulse.CheckpointStreamRecord{}, err
+			return flow.CheckpointStreamRecord{}, err
 		}
 		// 所有解码也须在 Save 之前完成，编解码失败不能留下半个 Open。
 		result, err := s.decodeStreamRecord(record, exists)
@@ -141,7 +142,7 @@ func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpe
 			return result, err
 		}
 		if err := s.commitRecordTransaction(ctx, tx); err != nil {
-			return pulse.CheckpointStreamRecord{}, err
+			return flow.CheckpointStreamRecord{}, err
 		}
 		s.opened[storageKey] = exists
 		return result, nil
@@ -149,25 +150,25 @@ func (s *runState) openStream(ctx context.Context, req pulse.CheckpointStreamOpe
 	return s.decodeStreamRecord(record, wasResumed)
 }
 
-func (s *runState) decodeStreamRecord(record StreamRecord, resumed bool) (pulse.CheckpointStreamRecord, error) {
+func (s *runState) decodeStreamRecord(record StreamRecord, resumed bool) (flow.CheckpointStreamRecord, error) {
 	key, err := s.streamDeclaration(record.Stream.ID)
 	if err != nil {
-		return pulse.CheckpointStreamRecord{}, err
+		return flow.CheckpointStreamRecord{}, err
 	}
 	descriptor, err := s.def.decodeDescriptor(key, record.Stream)
 	if err != nil {
-		return pulse.CheckpointStreamRecord{}, err
+		return flow.CheckpointStreamRecord{}, err
 	}
-	out := pulse.CheckpointStreamRecord{Stream: descriptor, LastSequence: record.LastSequence, AckedThrough: record.AckedThrough, Resumed: resumed}
+	out := flow.CheckpointStreamRecord{Stream: descriptor, LastSequence: record.LastSequence, AckedThrough: record.AckedThrough, Resumed: resumed}
 	for _, pending := range record.Pending {
-		if pending.Value.State != string(pulse.SlotStateReady) {
+		if pending.Value.State != string(flow.SlotStateReady) {
 			return out, fmt.Errorf("durable: pending message is not ready")
 		}
-		value, err := s.def.decodeValue(pulse.CheckpointKey{Name: "element", Type: key.Element}, pending.Value)
+		value, err := s.def.decodeValue(flow.CheckpointKey{Name: "element", Type: key.Element}, pending.Value)
 		if err != nil {
 			return out, err
 		}
-		out.Pending = append(out.Pending, pulse.CheckpointStreamMessage{Sequence: pending.Sequence, Value: value.Value})
+		out.Pending = append(out.Pending, flow.CheckpointStreamMessage{Sequence: pending.Sequence, Value: value.Value})
 	}
 	if record.Cursor != nil {
 		if record.Cursor.Name != "cursor" {
@@ -182,7 +183,7 @@ func (s *runState) decodeStreamRecord(record StreamRecord, resumed bool) (pulse.
 	return out, nil
 }
 
-func (s *runState) currentStream(record RunRecord, id pulse.CheckpointStreamID, active bool) (string, StreamRecord, error) {
+func (s *runState) currentStream(record RunRecord, id flow.CheckpointStreamID, active bool) (string, StreamRecord, error) {
 	key := streamKey(streamID(id))
 	stream, ok := record.Streams[key]
 	if err := s.checkCurrentStream(stream.Stream, ok, id, active); err != nil {
@@ -191,20 +192,20 @@ func (s *runState) currentStream(record RunRecord, id pulse.CheckpointStreamID, 
 	return key, stream, nil
 }
 
-func (s *runState) checkCurrentStream(stream StreamDescriptorRecord, exists bool, id pulse.CheckpointStreamID, active bool) error {
+func (s *runState) checkCurrentStream(stream StreamDescriptorRecord, exists bool, id flow.CheckpointStreamID, active bool) error {
 	if !exists || stream.ID != streamID(id) {
 		return fmt.Errorf("durable: unknown stream or stale generation")
 	}
 	if err := s.ancestry(stream.Attempt, active); err != nil {
 		return err
 	}
-	if stream.Terminal == string(pulse.StreamFailed) || stream.Terminal == string(pulse.StreamCanceled) {
+	if stream.Terminal == string(flow.StreamFailed) || stream.Terminal == string(flow.StreamCanceled) {
 		return fmt.Errorf("durable: failed stream cannot advance")
 	}
 	return nil
 }
 
-func (s *runState) appendTo(record *RunRecord, req pulse.CheckpointStreamAppend) error {
+func (s *runState) appendTo(record *RunRecord, req flow.CheckpointStreamAppend) error {
 	tx := newRecordTransaction(record.Revision)
 	if err := s.stageAppend(tx, *record, req); err != nil {
 		return err
@@ -213,7 +214,7 @@ func (s *runState) appendTo(record *RunRecord, req pulse.CheckpointStreamAppend)
 	return nil
 }
 
-func (s *runState) stageAppend(tx *recordTransaction, record RunRecord, req pulse.CheckpointStreamAppend) error {
+func (s *runState) stageAppend(tx *recordTransaction, record RunRecord, req flow.CheckpointStreamAppend) error {
 	view, stream, err := s.currentStreamView(tx, record, req.Stream, true)
 	if err != nil {
 		return err
@@ -249,7 +250,7 @@ func (s *runState) stageAppend(tx *recordTransaction, record RunRecord, req puls
 	return view.putPending(message.Sequence, &message)
 }
 
-func (s *runState) appendStream(ctx context.Context, req pulse.CheckpointStreamAppend) error {
+func (s *runState) appendStream(ctx context.Context, req flow.CheckpointStreamAppend) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.streamReady(ctx); err != nil {
@@ -262,7 +263,7 @@ func (s *runState) appendStream(ctx context.Context, req pulse.CheckpointStreamA
 	return s.commitRecordTransaction(ctx, tx)
 }
 
-func (s *runState) acknowledge(record *RunRecord, input pulse.CheckpointStreamAcknowledgement) error {
+func (s *runState) acknowledge(record *RunRecord, input flow.CheckpointStreamAcknowledgement) error {
 	tx := newRecordTransaction(record.Revision)
 	if err := s.stageAcknowledgement(tx, *record, input); err != nil {
 		return err
@@ -271,7 +272,7 @@ func (s *runState) acknowledge(record *RunRecord, input pulse.CheckpointStreamAc
 	return nil
 }
 
-func (s *runState) stageAcknowledgement(tx *recordTransaction, record RunRecord, input pulse.CheckpointStreamAcknowledgement) error {
+func (s *runState) stageAcknowledgement(tx *recordTransaction, record RunRecord, input flow.CheckpointStreamAcknowledgement) error {
 	view, stream, err := s.currentStreamView(tx, record, input.Stream, false)
 	if err != nil {
 		return err
@@ -289,7 +290,7 @@ func (s *runState) stageAcknowledgement(tx *recordTransaction, record RunRecord,
 	return view.putHeader(stream)
 }
 
-func (s *runState) stageStop(tx *recordTransaction, record RunRecord, id pulse.CheckpointStreamID) error {
+func (s *runState) stageStop(tx *recordTransaction, record RunRecord, id flow.CheckpointStreamID) error {
 	view, stream, err := s.currentStreamView(tx, record, id, false)
 	if err != nil {
 		return err
@@ -313,17 +314,17 @@ func (s *runState) stageStop(tx *recordTransaction, record RunRecord, id pulse.C
 	return view.putHeader(stream)
 }
 
-func (s *runState) stageFinish(tx *recordTransaction, record RunRecord, req pulse.CheckpointStreamFinish, success bool) error {
+func (s *runState) stageFinish(tx *recordTransaction, record RunRecord, req flow.CheckpointStreamFinish, success bool) error {
 	key, stream, err := s.currentStream(record, req.Stream, true)
 	if err != nil {
 		return err
 	}
-	valid := req.Terminal == pulse.StreamFailed || req.Terminal == pulse.StreamCanceled
+	valid := req.Terminal == flow.StreamFailed || req.Terminal == flow.StreamCanceled
 	if success {
-		valid = req.Terminal == pulse.StreamCompleted || req.Terminal == pulse.StreamStopped
+		valid = req.Terminal == flow.StreamCompleted || req.Terminal == flow.StreamStopped
 	}
 	if !valid || req.Attempt != stream.Stream.Attempt || req.Site.Graph != stream.Stream.Graph || req.Site.Path != stream.Stream.Path ||
-		stream.Stream.Terminal != "" || req.LastSequence != stream.LastSequence || (req.Terminal == pulse.StreamStopped) != stream.Stream.Stopped && success {
+		stream.Stream.Terminal != "" || req.LastSequence != stream.LastSequence || (req.Terminal == flow.StreamStopped) != stream.Stream.Stopped && success {
 		return fmt.Errorf("durable: invalid source finish")
 	}
 	var cursor *ValueRecord
@@ -343,7 +344,7 @@ func (s *runState) stageFinish(tx *recordTransaction, record RunRecord, req puls
 	return tx.putStream(key, &old, next)
 }
 
-func (s *runState) finishStream(ctx context.Context, req pulse.CheckpointStreamFinish) error {
+func (s *runState) finishStream(ctx context.Context, req flow.CheckpointStreamFinish) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.streamReady(ctx); err != nil {
@@ -354,7 +355,7 @@ func (s *runState) finishStream(ctx context.Context, req pulse.CheckpointStreamF
 	key := streamKey(streamID(req.Stream))
 	stream, exists := s.record.Streams[key]
 	root := s.record.Attempts[req.Attempt]
-	if exists && root.State == AttemptFailed && req.Terminal == pulse.StreamFailed && stream.Stream.Terminal == string(pulse.StreamFailed) {
+	if exists && root.State == AttemptFailed && req.Terminal == flow.StreamFailed && stream.Stream.Terminal == string(flow.StreamFailed) {
 		if stream.Stream.ID != streamID(req.Stream) || stream.Stream.Attempt != req.Attempt || root.Boundary != "" ||
 			root.Parent != req.Stream.Scope || root.NodeID != req.Stream.NodeID || stream.Stream.Graph != req.Site.Graph ||
 			stream.Stream.Path != req.Site.Path || stream.LastSequence != req.LastSequence {
@@ -380,7 +381,7 @@ func (s *runState) finishStream(ctx context.Context, req pulse.CheckpointStreamF
 	if err := s.stageFinish(tx, s.record, req, false); err != nil {
 		return err
 	}
-	if req.Terminal == pulse.StreamFailed {
+	if req.Terminal == flow.StreamFailed {
 		if err := tx.failStreamOwner(s.record, req.Attempt); err != nil {
 			return err
 		}
@@ -394,7 +395,7 @@ func (s *runState) finishStream(ctx context.Context, req pulse.CheckpointStreamF
 // 提供向已失败源发送或确认的 API。
 func checkFailedStreamOwner(record RunRecord, id string) error {
 	for _, stream := range record.Streams {
-		if stream.Stream.Attempt == id && stream.Stream.Terminal != "" && stream.Stream.Terminal != string(pulse.StreamFailed) {
+		if stream.Stream.Attempt == id && stream.Stream.Terminal != "" && stream.Stream.Terminal != string(flow.StreamFailed) {
 			return fmt.Errorf("durable: failed source owner has inconsistent sibling terminals")
 		}
 	}
@@ -408,7 +409,7 @@ func (s *runState) reconcileFailedStreams(ctx context.Context) error {
 	tx := newRecordTransaction(s.record.Revision)
 	for _, stream := range s.record.Streams {
 		root := s.record.Attempts[stream.Stream.Attempt]
-		if stream.Stream.Terminal != string(pulse.StreamFailed) || s.activeScope(root.Parent) != nil {
+		if stream.Stream.Terminal != string(flow.StreamFailed) || s.activeScope(root.Parent) != nil {
 			continue
 		}
 		if err := tx.failStreamOwner(s.record, stream.Stream.Attempt); err != nil {
@@ -423,7 +424,7 @@ func (s *runState) reconcileFailedStreams(ctx context.Context) error {
 // 已取消流均不能证明这一点，也不消耗祖先预算。
 func (s *runState) scopeFailure(scope string) error {
 	if s.hasScopeFailure(scope) {
-		return &pulse.CheckpointScopeFailure{Scope: scope}
+		return &pulseerrors.CheckpointScopeFailure{Scope: scope}
 	}
 	return nil
 }
@@ -463,7 +464,7 @@ func (s *runState) checkStreamReferenceRecord(record RunRecord, ref StreamDescri
 		return fmt.Errorf("durable: missing stream reference or future generation")
 	}
 	expected := stream.Stream
-	if !historical && (expected.Terminal == string(pulse.StreamFailed) || expected.Terminal == string(pulse.StreamCanceled)) {
+	if !historical && (expected.Terminal == string(flow.StreamFailed) || expected.Terminal == string(flow.StreamCanceled)) {
 		return fmt.Errorf("durable: stream reference names a failed or canceled source")
 	}
 	expected.ID.Generation = ref.ID.Generation
@@ -484,7 +485,7 @@ func (s *runState) checkStreamReferenceRecord(record RunRecord, ref StreamDescri
 		return fmt.Errorf("durable: stream reference has an invalid source root")
 	}
 	node, present := scope.Nodes[ref.ID.NodeID]
-	if stream.Stream.Terminal == "" || stream.Stream.Terminal == string(pulse.StreamFailed) || stream.Stream.Terminal == string(pulse.StreamCanceled) {
+	if stream.Stream.Terminal == "" || stream.Stream.Terminal == string(flow.StreamFailed) || stream.Stream.Terminal == string(flow.StreamCanceled) {
 		if (root.State != AttemptActive && (!historical || root.State != AttemptFailed)) || present {
 			return fmt.Errorf("durable: unfinished stream reference has an invalid source node")
 		}
@@ -514,29 +515,29 @@ func (s *runState) checkStreamReferenceRecord(record RunRecord, ref StreamDescri
 // 先逐条核验历史引用，再给同一逻辑流返回一份权威引用。历史节点成果不会因
 // Open 提升代际或稍后的 Stop 被倒改；差异不是两条来源，也不能靠放宽历史校验抹平。
 // 调用方持 runState.mu，或处于业务尚未启动的根恢复阶段。
-func (s *runState) restoreStreamReference(key pulse.CheckpointKey, historical StreamDescriptorRecord) (pulse.CheckpointStreamDescriptor, error) {
-	if stream, exists := s.record.Streams[streamKey(historical.ID)]; exists && stream.Stream.Terminal == string(pulse.StreamFailed) {
+func (s *runState) restoreStreamReference(key flow.CheckpointKey, historical StreamDescriptorRecord) (flow.CheckpointStreamDescriptor, error) {
+	if stream, exists := s.record.Streams[streamKey(historical.ID)]; exists && stream.Stream.Terminal == string(flow.StreamFailed) {
 		// 已确认别名可能位于失败生产者的 Sub 上方。将该
 		// 结果保留为只读失败端点，使中间父链仍可
 		// 捕获或重试真实生产者；绝不重新打开它。
 		if err := s.checkStreamReferenceRecord(s.record, historical, true); err != nil {
-			return pulse.CheckpointStreamDescriptor{}, err
+			return flow.CheckpointStreamDescriptor{}, err
 		}
 		if s.record.Attempts[stream.Stream.Attempt].State != AttemptFailed {
-			return pulse.CheckpointStreamDescriptor{}, fmt.Errorf("durable: failed reference lacks a confirmed failed source root")
+			return flow.CheckpointStreamDescriptor{}, fmt.Errorf("durable: failed reference lacks a confirmed failed source root")
 		}
 		if err := s.activeScope(stream.Stream.ID.Scope); err != nil {
-			return pulse.CheckpointStreamDescriptor{}, err
+			return flow.CheckpointStreamDescriptor{}, err
 		}
 		return s.def.decodeDescriptor(key, stream.Stream)
 	}
 	if err := s.checkStreamReference(s.record, historical); err != nil {
-		return pulse.CheckpointStreamDescriptor{}, err
+		return flow.CheckpointStreamDescriptor{}, err
 	}
 	logical := streamKey(historical.ID)
 	current := s.record.Streams[logical].Stream
 	if current.Terminal == "" && !current.Resumable {
-		return pulse.CheckpointStreamDescriptor{}, fmt.Errorf("durable: active stream source is not resumable")
+		return flow.CheckpointStreamDescriptor{}, fmt.Errorf("durable: active stream source is not resumable")
 	}
 	descriptor, exists := s.restoreStreams[logical]
 	if !exists {

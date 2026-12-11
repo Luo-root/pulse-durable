@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 const panicNilModeEnv = "PULSE_DURABLE_PANICNIL_MODE"
@@ -154,23 +155,23 @@ func TestPanicNilBeforeStart(t *testing.T) {
 			store := NewMemoryStore()
 			g := testGraph(t, "before-start-panicnil")
 			var body atomic.Int32
-			testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*pulse.RunCtx) error { body.Add(1); return nil }))
+			testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
 			opts := testOptions("run")
-			opts.BeforeStart = func(*pulse.Execution) error {
+			opts.BeforeStart = func(*flow.Execution) error {
 				if failure == "skip" {
-					panic(pulse.ErrSkipped)
+					panic(pulseerrors.ErrSkipped)
 				}
 				panic(nil)
 			}
-			execution, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, pulse.Inputs{}, opts)
-			if err == nil || execution == nil || execution.Snapshot().Graph.Status != pulse.GraphStatusPending || body.Load() != 0 {
+			execution, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, flow.Inputs{}, opts)
+			if err == nil || execution == nil || execution.Snapshot().Graph.Status != flow.GraphStatusPending || body.Load() != 0 {
 				t.Fatalf("BeforeStart panic entered business: execution=%v body=%d err=%v", execution != nil, body.Load(), err)
 			}
-			if failure == "skip" && !errors.Is(err, pulse.ErrSkipped) {
+			if failure == "skip" && !errors.Is(err, pulseerrors.ErrSkipped) {
 				t.Fatal("callback panic lost its error cause")
 			}
 			// 新运行时必须能获取并继续已初始化的运行。
-			if _, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, pulse.Inputs{}, testOptions("run")); err != nil || body.Load() != 1 {
+			if _, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, flow.Inputs{}, testOptions("run")); err != nil || body.Load() != 1 {
 				t.Fatalf("BeforeStart panic leaked ownership or changed the record: body=%d err=%v", body.Load(), err)
 			}
 		})
@@ -187,7 +188,7 @@ func TestPanicNilLaterRecoveryEvent(t *testing.T) {
 		}
 		return nil
 	}}
-	err := state.restored("scope", []pulse.NodeCheckpoint{{NodeID: "first"}, {NodeID: "second"}, {NodeID: "third"}})
+	err := state.restored("scope", []flow.NodeCheckpoint{{NodeID: "first"}, {NodeID: "second"}, {NodeID: "third"}})
 	if err == nil || calls != 2 {
 		t.Fatalf("later callback panic was accepted: calls=%d err=%v", calls, err)
 	}

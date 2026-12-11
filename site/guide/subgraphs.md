@@ -1,7 +1,5 @@
 # 子图与重试
 
-本页以目标 Durable v0.1.0 为 API 基线，需要 Go 1.26+、Pulse v0.5.0。发布状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准；tag 发布前安装命令尚不可用，备选见[安装](installation.md)。
-
 本页适用于将多个业务阶段封装为静态子图，并希望中断后复用子图内部成果的工作流。先完成[快速开始](quickstart.md)和[进程退出后恢复](recovery.md)，再运行本页的子图示例。
 
 ## 子图恢复的两种情况
@@ -21,13 +19,12 @@
 
 ## 1. 创建示例模块
 
-需要 Go 1.26 或更高版本，并使用可写的本机目录。
+需要 Go 1.26 或更高版本，并使用可写的本机目录。初始化模块后，按[安装页](installation.md)引入配对的 Durable 和 Pulse 依赖。
 
 ```sh
 mkdir durable-subgraphs
 cd durable-subgraphs
 go mod init example.com/durable-subgraphs
-go get github.com/Luo-root/pulse-durable@v0.1.0
 ```
 
 下面使用固定 RunID 和 `./checkpoints`。首次执行应使用没有本例记录的新目录；再次开始新的演示应分配新 RunID，不能自动删除旧记录。
@@ -49,6 +46,7 @@ import (
 	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 func main() {
@@ -145,7 +143,7 @@ func run() error {
 	}
 	options := durable.RunOptions{RunID: "subgraph-demo-001", Version: "subgraph/1"}
 	_, err = runtime.Run(ctx, graph, inputs, options)
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	if errors.As(err, &checkpoint) {
 		return err
 	}

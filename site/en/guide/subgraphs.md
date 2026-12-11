@@ -1,7 +1,5 @@
 # Subgraphs and retries
 
-This page targets the Durable v0.1.0 API, requiring Go 1.26+ and Pulse v0.5.0. Check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases): installation commands are unavailable before tag publication; see [Installation](installation.md) for alternatives.
-
 Use this page when composing business stages into a static child graph and reusing its internal results after interruption. Complete [Quick start](quickstart.md) and [Recovery after process exit](recovery.md) before running this example.
 
 ## Two kinds of child recovery
@@ -21,13 +19,12 @@ Loading still validates retained history from failed attempts, checking the sour
 
 ## 1. Create an example module
 
-Requires Go 1.26 or later and a writable local directory.
+Use Go 1.26 or later and a writable local directory. After initializing the module, follow [Installation](installation.md) to add matching Durable and Pulse dependencies.
 
 ```sh
 mkdir durable-subgraphs
 cd durable-subgraphs
 go mod init example.com/durable-subgraphs
-go get github.com/Luo-root/pulse-durable@v0.1.0
 ```
 
 The example uses a fixed RunID and `./checkpoints`. Start in a new directory without a record for this example. Assign a new RunID for a new demonstration rather than automatically deleting old records.
@@ -49,6 +46,7 @@ import (
 	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 func main() {
@@ -145,7 +143,7 @@ func run() error {
 	}
 	options := durable.RunOptions{RunID: "subgraph-demo-001", Version: "subgraph/1"}
 	_, err = runtime.Run(ctx, graph, inputs, options)
-	var checkpoint *pulse.CheckpointError
+	var checkpoint *pulseerrors.CheckpointError
 	if errors.As(err, &checkpoint) {
 		return err
 	}

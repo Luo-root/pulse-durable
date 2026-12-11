@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestActiveStreamAliasRecoveryAcrossProcessExit(t *testing.T) {
@@ -41,7 +41,7 @@ func TestActiveStreamAliasRecoveryAcrossProcessExit(t *testing.T) {
 	}
 	for _, stream := range after.Streams {
 		if stream.LastSequence != 3 || stream.AckedThrough != 3 || len(stream.Pending) != 0 ||
-			stream.Stream.Terminal != string(pulse.StreamCompleted) || stream.Stream.Stopped || stream.Stream.ID.Generation != 2 {
+			stream.Stream.Terminal != string(flow.StreamCompleted) || stream.Stream.Stopped || stream.Stream.ID.Generation != 2 {
 			t.Fatalf("source did not finish with exactly the pending tail and new messages confirmed: %+v", stream)
 		}
 		var cursor int
@@ -64,7 +64,7 @@ func TestActiveStreamAliasRecoveryAcrossProcessExit(t *testing.T) {
 		t.Fatal("completed restore changed the run or duplicated the source ledger")
 	}
 	for _, stream := range final.Streams {
-		if stream.Stream.Terminal != string(pulse.StreamCompleted) || stream.Stream.Stopped ||
+		if stream.Stream.Terminal != string(flow.StreamCompleted) || stream.Stream.Stopped ||
 			stream.LastSequence != 3 || stream.AckedThrough != 3 || len(stream.Pending) != 0 {
 			t.Fatalf("completed restore changed the final confirmation ledger: %+v", stream)
 		}
@@ -134,11 +134,11 @@ func TestActiveStreamAliasProcessHelper(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	opts := durable.RunOptions{RunID: "stream-run", Version: "active-stream-alias/1"}
-	var execution *pulse.Execution
+	var execution *flow.Execution
 	if phase == "run" {
-		execution, err = runtime.Run(ctx, graph, pulse.Inputs{}, opts)
+		execution, err = runtime.Run(ctx, graph, flow.Inputs{}, opts)
 	} else {
-		execution, err = runtime.Resume(ctx, graph, pulse.Inputs{}, opts)
+		execution, err = runtime.Resume(ctx, graph, flow.Inputs{}, opts)
 	}
 	if err != nil {
 		t.Fatalf("%s: %v", phase, err)
@@ -146,30 +146,30 @@ func TestActiveStreamAliasProcessHelper(t *testing.T) {
 	if phase == "run" {
 		t.Fatal("run returned without exiting at the confirmed active alias")
 	}
-	if execution.Snapshot().Graph.Status != pulse.GraphStatusCompleted {
+	if execution.Snapshot().Graph.Status != flow.GraphStatusCompleted {
 		t.Fatalf("%s did not complete: %+v", phase, execution.Snapshot().Graph)
 	}
 }
 
-func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStreamAliasGates) *pulse.Graph {
+func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStreamAliasGates) *flow.Graph {
 	t.Helper()
-	graph, err := pulse.New("active-stream-alias", "先确认空透传子图，再续读活跃来源")
+	graph, err := flow.New("active-stream-alias", "先确认空透传子图，再续读活跃来源")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := pulse.New("empty-pass-through", "只绑定同一个流入口和出口")
+	child, err := flow.New("empty-pass-through", "只绑定同一个流入口和出口")
 	if err != nil {
 		t.Fatal(err)
 	}
-	original, alias := pulse.NewKey[pulse.Stream[int]]("original"), pulse.NewKey[pulse.Stream[int]]("alias")
-	inlet := pulse.NewKey[pulse.Stream[int]]("inlet")
-	if err := child.DeclareInput(pulse.NewPort(inlet)); err != nil {
+	original, alias := flow.NewKey[flow.Stream[int]]("original"), flow.NewKey[flow.Stream[int]]("alias")
+	inlet := flow.NewKey[flow.Stream[int]]("inlet")
+	if err := child.DeclareInput(flow.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(pulse.NewPort(inlet)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := graph.Add(pulse.NewNode("source", "可续读的实际来源", nil, pulse.Provides(original), func(rc *pulse.RunCtx) error {
+	if err := graph.Add(flow.NewNode("source", "可续读的实际来源", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
 		logCall(dir, "source")
 		if phase == "resume" {
 			close(gates.sourceReady)
@@ -179,7 +179,7 @@ func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStream
 			logCall(dir, "source-open-overlap")
 			close(gates.sourceOpening)
 		}
-		writer, err := pulse.OpenStream(rc, original, pulse.WithBuffer(1), pulse.WithStreamSource("active-alias/integers", true))
+		writer, err := flow.OpenStream(rc, original, flow.WithBuffer(1), flow.WithStreamSource("active-alias/integers", true))
 		if err != nil {
 			return err
 		}
@@ -207,7 +207,7 @@ func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStream
 	})); err != nil {
 		t.Fatal(err)
 	}
-	observeSub := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	observeSub := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		logCall(dir, "mount")
 		if err := next(rc); err != nil {
 			return err
@@ -220,23 +220,23 @@ func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStream
 	// 活跃外层挂载延迟子节点恢复，直到源的根
 	// Attempt 已开启。否则别名被阻塞的 Save 可能通过
 	// Durable 串行化的 Attempt 钩子，阻止源进入节点体。
-	bridge, err := pulse.New("active-alias-bridge", "在根来源就绪后恢复子图别名")
+	bridge, err := flow.New("active-alias-bridge", "在根来源就绪后恢复子图别名")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridgeIn, bridgeOut := pulse.NewKey[pulse.Stream[int]]("bridge-in"), pulse.NewKey[pulse.Stream[int]]("bridge-out")
-	if err := bridge.DeclareInput(pulse.NewPort(bridgeIn)); err != nil {
+	bridgeIn, bridgeOut := flow.NewKey[flow.Stream[int]]("bridge-in"), flow.NewKey[flow.Stream[int]]("bridge-out")
+	if err := bridge.DeclareInput(flow.NewPort(bridgeIn)); err != nil {
 		t.Fatal(err)
 	}
-	if err := bridge.DeclareOutput(pulse.NewPort(bridgeOut)); err != nil {
+	if err := bridge.DeclareOutput(flow.NewPort(bridgeOut)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Sub(bridge, "mount", "空子图纯流透传", []pulse.SubBind{
-		pulse.In(bridgeIn, inlet), pulse.Out(inlet, bridgeOut),
+	if err := flow.Sub(bridge, "mount", "空子图纯流透传", []flow.SubBind{
+		flow.In(bridgeIn, inlet), flow.Out(inlet, bridgeOut),
 	}, child, observeSub); err != nil {
 		t.Fatal(err)
 	}
-	startBridge := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	startBridge := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		logCall(dir, "outer")
 		if phase == "resume" {
 			if err := waitActiveStreamAlias(rc.Context(), gates.sourceReady, "source body after root Attempt Open"); err != nil {
@@ -245,18 +245,18 @@ func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStream
 		}
 		return next(rc)
 	}
-	if err := pulse.Sub(graph, "outer", "恢复可暂停的子图作用域", []pulse.SubBind{
-		pulse.In(original, bridgeIn), pulse.Out(bridgeOut, alias),
+	if err := flow.Sub(graph, "outer", "恢复可暂停的子图作用域", []flow.SubBind{
+		flow.In(original, bridgeIn), flow.Out(bridgeOut, alias),
 	}, bridge, startBridge); err != nil {
 		t.Fatal(err)
 	}
-	if err := graph.Add(pulse.NewNode("sink", "别名与来源共用读取组", pulse.Requires(original, alias), nil, func(rc *pulse.RunCtx) error {
+	if err := graph.Add(flow.NewNode("sink", "别名与来源共用读取组", flow.Requires(original, alias), nil, func(rc *flow.RunCtx) error {
 		logCall(dir, "sink")
-		a, err := pulse.Get(rc, original)
+		a, err := flow.Get(rc, original)
 		if err != nil {
 			return err
 		}
-		b, err := pulse.Get(rc, alias)
+		b, err := flow.Get(rc, alias)
 		if err != nil {
 			return err
 		}
@@ -274,9 +274,9 @@ func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStream
 				if want != 4 {
 					return fmt.Errorf("EOF after %d messages, want pending 1 and new 2,3", want-1)
 				}
-				for _, endpoint := range []pulse.Stream[int]{a, b} {
+				for _, endpoint := range []flow.Stream[int]{a, b} {
 					snapshot := endpoint.Snapshot()
-					if snapshot.Terminal != pulse.StreamCompleted || snapshot.LastSequence != 3 || snapshot.AckedThrough != 3 || snapshot.InFlight != 0 {
+					if snapshot.Terminal != flow.StreamCompleted || snapshot.LastSequence != 3 || snapshot.AckedThrough != 3 || snapshot.InFlight != 0 {
 						return fmt.Errorf("alias lost the final shared confirmation ledger: %+v", snapshot)
 					}
 				}
@@ -321,7 +321,7 @@ func checkActiveStreamAliasBoundary(record durable.RunRecord) error {
 			mount = node
 		}
 	}
-	if mount.NodeID != "mount" || mount.Reason != string(pulse.NodeCompleted) || record.Attempts[mount.Attempt].State != durable.AttemptConfirmed || len(mount.Outputs) != 1 {
+	if mount.NodeID != "mount" || mount.Reason != string(flow.NodeCompleted) || record.Attempts[mount.Attempt].State != durable.AttemptConfirmed || len(mount.Outputs) != 1 {
 		return errors.New("pass-through Sub is not a complete confirmed node")
 	}
 	if _, ok := nodes["source"]; ok {

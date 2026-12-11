@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 保留真实 Save 参数，而非 cloneRecord 副本：此处克隆会
@@ -101,25 +101,25 @@ func TestEvolutionSaveHistorySurvivesCallerMutationAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := testGraph(t, "history")
-	first, final := pulse.NewKey[[]int]("first"), pulse.NewKey[[]int]("final")
+	first, final := flow.NewKey[[]int]("first"), flow.NewKey[[]int]("final")
 	caller := []int{11, 12}
 	var calls [2]atomic.Int32
-	testAdd(t, g, pulse.NewNode("first", "", nil, pulse.Provides(first), func(rc *pulse.RunCtx) error {
+	testAdd(t, g, flow.NewNode("first", "", nil, flow.Provides(first), func(rc *flow.RunCtx) error {
 		calls[0].Add(1)
-		return pulse.Set(rc, first, caller)
+		return flow.Set(rc, first, caller)
 	}))
-	testAdd(t, g, pulse.NewNode("final", "", pulse.Requires(first), pulse.Provides(final), func(rc *pulse.RunCtx) error {
+	testAdd(t, g, flow.NewNode("final", "", flow.Requires(first), flow.Provides(final), func(rc *flow.RunCtx) error {
 		calls[1].Add(1)
-		v, err := pulse.Get(rc, first)
+		v, err := flow.Get(rc, first)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, final, append([]int(nil), v...))
+		return flow.Set(rc, final, append([]int(nil), v...))
 	}))
-	if err := g.DeclareOutput(pulse.NewPort(final)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(final)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testRuntime(t, store, codecs).Run(t.Context(), g, pulse.Inputs{}, testOptions("history")); err != nil {
+	if _, err := testRuntime(t, store, codecs).Run(t.Context(), g, flow.Inputs{}, testOptions("history")); err != nil {
 		t.Fatal(err)
 	}
 	caller[0] = 99
@@ -127,12 +127,12 @@ func TestEvolutionSaveHistorySurvivesCallerMutationAndResume(t *testing.T) {
 	loaded.Scopes[loaded.RootScope].Nodes["first"].Outputs[0].Data[0] = 'X'
 	delete(loaded.Attempts, loaded.Scopes[loaded.RootScope].Nodes["first"].Attempt)
 	store.assertHistory(t)
-	e, err := testRuntime(t, store, codecs).Resume(t.Context(), g, pulse.Inputs{}, testOptions("history"))
+	e, err := testRuntime(t, store, codecs).Resume(t.Context(), g, flow.Inputs{}, testOptions("history"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, state, err := pulse.ReadOutput(e, final)
-	if err != nil || state != pulse.SlotStateReady || !reflect.DeepEqual(v, []int{11, 12}) || calls[0].Load() != 1 || calls[1].Load() != 1 {
+	v, state, err := flow.ReadOutput(e, final)
+	if err != nil || state != flow.SlotStateReady || !reflect.DeepEqual(v, []int{11, 12}) || calls[0].Load() != 1 || calls[1].Load() != 1 {
 		t.Fatalf("caller mutation contaminated recovery: value=%v state=%v err=%v calls=%d/%d", v, state, err, calls[0].Load(), calls[1].Load())
 	}
 	r := readRecord(t, store, "history")
@@ -165,17 +165,17 @@ func TestEvolutionMultiRouteMessageHistoryAndStopBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit := pulse.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: a.Attempt.Scope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
-		State:  []pulse.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 7}},
-		Values: []pulse.CheckpointOutput{{Key: p.value, State: pulse.SlotStateReady, Value: 42}},
-		Outputs: []pulse.CheckpointStreamAppend{
-			{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: pulse.CheckpointStreamMessage{Sequence: 1, Value: 70}},
-			{Site: p.site, Attempt: p.processor.Scope, Stream: audit.Stream.ID, Message: pulse.CheckpointStreamMessage{Sequence: 1, Value: 700}},
+	commit := flow.CheckpointMessageCommit{Site: p.site, Scope: p.s.record.RootScope, Attempt: a.Attempt.Scope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
+		State:  []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 7}},
+		Values: []flow.CheckpointOutput{{Key: p.value, State: flow.SlotStateReady, Value: 42}},
+		Outputs: []flow.CheckpointStreamAppend{
+			{Site: p.site, Attempt: p.processor.Scope, Stream: p.output.Stream.ID, Message: flow.CheckpointStreamMessage{Sequence: 1, Value: 70}},
+			{Site: p.site, Attempt: p.processor.Scope, Stream: audit.Stream.ID, Message: flow.CheckpointStreamMessage{Sequence: 1, Value: 700}},
 		}}
 	before := cloneRecord(p.s.record)
 	saves := len(store.history)
-	commit.Stops = []pulse.CheckpointStreamID{p.input.Stream.ID}
+	commit.Stops = []flow.CheckpointStreamID{p.input.Stream.ID}
 	if err := p.s.commitMessage(ctx, commit); err == nil || len(store.history) != saves || !reflect.DeepEqual(before, p.s.record) {
 		t.Fatalf("managed Stop must reject without Save or partial effects: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestEvolutionMultiRouteMessageHistoryAndStopBoundary(t *testing.T) {
 	if len(managed.State) != 1 || string(managed.State[0].Data) != "7" || len(managed.Values) != 1 || string(managed.Values[0].Data) != "42" {
 		t.Fatalf("wrong committed State/Values: %+v", managed)
 	}
-	for i, id := range []pulse.CheckpointStreamID{p.output.Stream.ID, audit.Stream.ID} {
+	for i, id := range []flow.CheckpointStreamID{p.output.Stream.ID, audit.Stream.ID} {
 		output := r.Streams[streamKey(streamID(id))]
 		want := []string{"70", "700"}[i]
 		if output.Stream.Attempt != message.Parent || output.LastSequence != 1 || len(output.Pending) != 1 || string(output.Pending[0].Value.Data) != want {
@@ -212,8 +212,8 @@ func TestEvolutionMultiRouteMessageHistoryAndStopBoundary(t *testing.T) {
 	commit.State[0].Value = 99
 	commit.Outputs[0].Message.Value = 99
 	// 手动 ACK+Stop 合法，且必须保留托管事务。
-	if err := p.s.commitMessage(ctx, pulse.CheckpointMessageCommit{Site: p.site, Scope: r.RootScope,
-		Inputs: []pulse.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 2}}, Stops: []pulse.CheckpointStreamID{audit.Stream.ID}}); err != nil {
+	if err := p.s.commitMessage(ctx, flow.CheckpointMessageCommit{Site: p.site, Scope: r.RootScope,
+		Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 2}}, Stops: []flow.CheckpointStreamID{audit.Stream.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.history) != saves+2 || p.s.record.Streams[streamKey(streamID(p.input.Stream.ID))].AckedThrough != 2 || !p.s.record.Streams[streamKey(streamID(audit.Stream.ID))].Stream.Stopped || len(p.s.record.Streams[streamKey(streamID(audit.Stream.ID))].Pending) != 0 {
@@ -250,13 +250,13 @@ func TestEvolutionNestedSiblingAndRetryBudgetAcrossUncertainSaves(t *testing.T) 
 		return nil
 	}
 	leaf := testGraph(t, "leaf")
-	good := pulse.NewKey[int]("good")
+	good := flow.NewKey[int]("good")
 	var goodCalls, badCalls atomic.Int32
-	testAdd(t, leaf, pulse.NewNode("good", "", nil, pulse.Provides(good), func(rc *pulse.RunCtx) error {
+	testAdd(t, leaf, flow.NewNode("good", "", nil, flow.Provides(good), func(rc *flow.RunCtx) error {
 		goodCalls.Add(1)
-		return pulse.Set(rc, good, 17)
+		return flow.Set(rc, good, 17)
 	}))
-	testAdd(t, leaf, pulse.NewNode("bad", "", nil, nil, func(rc *pulse.RunCtx) error {
+	testAdd(t, leaf, flow.NewNode("bad", "", nil, nil, func(rc *flow.RunCtx) error {
 		if err := rc.WaitStream(func(ctx context.Context) error {
 			select {
 			case <-goodSaved:
@@ -269,19 +269,19 @@ func TestEvolutionNestedSiblingAndRetryBudgetAcrossUncertainSaves(t *testing.T) 
 		}
 		badCalls.Add(1)
 		return errors.New("business failure")
-	}, pulse.Retry(3, 0)))
-	if err := leaf.DeclareOutput(pulse.NewPort(good)); err != nil {
+	}, flow.Retry(3, 0)))
+	if err := leaf.DeclareOutput(flow.NewPort(good)); err != nil {
 		t.Fatal(err)
 	}
 	middle, root := testGraph(t, "middle"), testGraph(t, "root")
-	middleOut, rootOut := pulse.NewKey[int]("middle-out"), pulse.NewKey[int]("root-out")
-	if err := pulse.Sub(middle, "inner", "", []pulse.SubBind{pulse.Out(good, middleOut)}, leaf); err != nil {
+	middleOut, rootOut := flow.NewKey[int]("middle-out"), flow.NewKey[int]("root-out")
+	if err := flow.Sub(middle, "inner", "", []flow.SubBind{flow.Out(good, middleOut)}, leaf); err != nil {
 		t.Fatal(err)
 	}
-	if err := middle.DeclareOutput(pulse.NewPort(middleOut)); err != nil {
+	if err := middle.DeclareOutput(flow.NewPort(middleOut)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Sub(root, "outer", "", []pulse.SubBind{pulse.Out(middleOut, rootOut)}, middle); err != nil {
+	if err := flow.Sub(root, "outer", "", []flow.SubBind{flow.Out(middleOut, rootOut)}, middle); err != nil {
 		t.Fatal(err)
 	}
 	var goodScope, goodAttempt string
@@ -292,9 +292,9 @@ func TestEvolutionNestedSiblingAndRetryBudgetAcrossUncertainSaves(t *testing.T) 
 		runtime := testRuntime(t, store, NewCodecs())
 		var err error
 		if execution == 1 {
-			_, err = runtime.Run(ctx, root, pulse.Inputs{}, testOptions("nested"))
+			_, err = runtime.Run(ctx, root, flow.Inputs{}, testOptions("nested"))
 		} else {
-			_, err = runtime.Resume(ctx, root, pulse.Inputs{}, testOptions("nested"))
+			_, err = runtime.Resume(ctx, root, flow.Inputs{}, testOptions("nested"))
 		}
 		if err == nil {
 			t.Fatal("failed graph unexpectedly succeeded")

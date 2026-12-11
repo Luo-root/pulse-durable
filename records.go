@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
-func (s *runState) openChild(ctx context.Context, req pulse.CheckpointChild) ([]pulse.NodeCheckpoint, error) {
+func (s *runState) openChild(ctx context.Context, req flow.CheckpointChild) ([]flow.NodeCheckpoint, error) {
 	s.mu.Lock()
 	records, err := s.openChildLocked(ctx, req)
 	s.mu.Unlock()
@@ -25,7 +25,7 @@ func (s *runState) openChild(ctx context.Context, req pulse.CheckpointChild) ([]
 	return records, nil
 }
 
-func (s *runState) openChildLocked(ctx context.Context, req pulse.CheckpointChild) ([]pulse.NodeCheckpoint, error) {
+func (s *runState) openChildLocked(ctx context.Context, req flow.CheckpointChild) ([]flow.NodeCheckpoint, error) {
 	if stopped := s.stoppedError(); stopped != nil {
 		return nil, stopped
 	}
@@ -77,7 +77,7 @@ func (s *runState) openChildLocked(ctx context.Context, req pulse.CheckpointChil
 	return s.decodeScope(req.Attempt)
 }
 
-func (s *runState) commit(ctx context.Context, req pulse.CheckpointCommit) error {
+func (s *runState) commit(ctx context.Context, req flow.CheckpointCommit) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if stopped := s.stoppedError(); stopped != nil {
@@ -161,13 +161,13 @@ func (s *runState) commit(ctx context.Context, req pulse.CheckpointCommit) error
 	})
 }
 
-func (s *runState) decodeScope(scopeID string) ([]pulse.NodeCheckpoint, error) {
+func (s *runState) decodeScope(scopeID string) ([]flow.NodeCheckpoint, error) {
 	return s.decodeScopeRecords(scopeID, true)
 }
 
 // validateLoaded 还要检查失败祖先下的旧成果，但不为它们准备运行恢复，
 // 不要求旧活跃来源可续读，也不将旧来源的真实失败当成格式损坏。
-func (s *runState) decodeScopeRecords(scopeID string, restore bool) ([]pulse.NodeCheckpoint, error) {
+func (s *runState) decodeScopeRecords(scopeID string, restore bool) ([]flow.NodeCheckpoint, error) {
 	scope, ok := s.record.Scopes[scopeID]
 	if !ok {
 		return nil, fmt.Errorf("durable: unknown checkpoint scope")
@@ -177,7 +177,7 @@ func (s *runState) decodeScopeRecords(scopeID string, restore bool) ([]pulse.Nod
 	if !ok {
 		return nil, fmt.Errorf("durable: record has an unknown graph site")
 	}
-	out := make([]pulse.NodeCheckpoint, 0, len(scope.Nodes))
+	out := make([]flow.NodeCheckpoint, 0, len(scope.Nodes))
 	for _, id := range gs.order {
 		if node, exists := scope.Nodes[id]; exists {
 			if err := s.checkDependencies(scopeID, scope.Nodes, id, true); err != nil {
@@ -381,7 +381,7 @@ func (s *runState) validateAncestry(id string) error {
 	return nil
 }
 
-func (s *runState) restored(scopeID string, records []pulse.NodeCheckpoint) (err error) {
+func (s *runState) restored(scopeID string, records []flow.NodeCheckpoint) (err error) {
 	if s.event == nil || len(records) == 0 {
 		return nil
 	}

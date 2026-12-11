@@ -25,13 +25,7 @@ Pulse Durable 为 [Pulse](https://github.com/Luo-root/pulse) 工作流提供检�
 
 本文描述当前**尚未发布的源码 checkout**，需要 **Go 1.26 或更高版本**，根模块的 Pulse 依赖见 `go.mod`。当前示例按[贡献指南](CONTRIBUTING.md)使用源码工作区验证。
 
-相应 tag 的状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准。当前可下载的根开发提交是 `v0.1.1-0.20261108162459-ccc90d4b53c3`，包含本轮根包契约；它是公开提交伪版本，不是发布 tag：
-
-```sh
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
-```
-
-可选后端是独立模块，go.mod 已固定这个根开发 pin。SQLite 与独立 PostgreSQL 的完整开发提交均已解析为 `v0.1.1-0.20261108164227-4babad07420f`，distributed 为 `v0.0.0-20261108164227-4babad07420f`；这些是公开开发伪版本，不是发布 tag。全新消费者已在 `GOWORK=off`、无 replace 下下载完整模块，核对四个版本并通过接口装配、snapshot2 与 `go test -race .`（4.858s）。安装命令见[安装](site/guide/installation.md)；完整使用见 [SQLite](site/guide/sqlite.md) 与 [PostgreSQL](site/guide/postgresql.md)，源码验证见[贡献指南](CONTRIBUTING.md)。
+在应用模块中按安装指南引入配对的 Durable 和 Pulse 依赖。SQLite、PostgreSQL 和 Distributed 各有独立的 Go 模块与依赖。 [安装指南](site/guide/installation.md) · [贡献指南](CONTRIBUTING.md)
 
 ## 最小示例
 
@@ -138,7 +132,7 @@ result: 42 ready
 
 ## 当前边界
 
-- 支持普通值、受管 `pulse.Stream[T]`、静态子图，以及节点 Retry 和消息重试预算的保存与恢复。`Resume` 延续剩余预算；已失败的父尝试下的子成果不会复用。
+- 支持普通值、`core/flow` 中的受管流 `Stream[T]`、静态子图，以及节点 Retry 和消息重试预算的保存与恢复。`Resume` 延续剩余预算，已失败的父尝试下的子成果不会复用。
 - 流消息先可靠追加再交付；`HandleMessage` 的输入确认、显式 `SetMessageState` 状态和输出在同一 `ChangeBatch` 的 `Apply` 事务中确认。消息贡献的普通值在恢复时认回完整节点暂存，仍等完整节点确认才发布，不重跑已 Ack 输入。活跃来源须声明 `WithStreamSource(id, true)`，按 `StreamWriter.Position()` 与 `SendAt` 续读；已完成来源会重建未确认尾部而不重跑业务体。
 - `RunID` 和业务 `Version` 必须是非空 UTF-8 文本，非法文本在访问 Store 前作为参数错误拒绝；`Version` 不要求 SemVer 格式。恢复需要相同的定义、输入和编码契约；修改业务函数、闭包或切面语义时，需要升级业务版本。
 - `filestore` 面向本机单宿主，依赖文件系统的独占锁和同目录原子替换。Acquire 持锁后清理本运行遗留的严格匹配暂存文件，清理错误会返回；已提交快照与批由 `.head` 引用确定权威状态。它不提供分布式租约、跨机器调度或断电持久性保证。`MemoryStore` 只验证进程内协议。

@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // AttrRunID 是稳定 Durable 运行身份的观测属性键，值来自 RunOptions.RunID。
@@ -35,14 +36,14 @@ func New(store Store, codecs *Codecs) (*Runtime, error) {
 type RunOptions struct {
 	RunID       string
 	Version     string
-	ExecOptions []pulse.ExecOption
+	ExecOptions []flow.ExecOption
 	// OnEvent 接收恢复事实，不含值、编码字节或 Pulse 业务耗时。
 	// 回调须并发安全；同步返回错误或 panic 会停止本次运行，已确认记录不回滚。
 	// 恢复回调在相应图启动前发出，不得同步等待同一个执行完成。
 	OnEvent func(Event) error
 	// BeforeStart 在恢复计划装配后、Start 前调用。宿主可 SubscribeStream 并启动读取 goroutine；
 	// goroutine 须等待执行启动后再 Receive，并在执行取消时退出。回调错误或 panic 会取消执行、释放会话。
-	BeforeStart func(*pulse.Execution) error
+	BeforeStart func(*flow.Execution) error
 }
 
 // Event 是 Durable 自身的恢复事实，不伪造 Pulse Waiting/Running 或业务耗时。
@@ -60,24 +61,24 @@ const EventRestored EventKind = "restored"
 // Run 为新 RunID 创建记录并阻塞到本次执行结束。已有记录返回 ErrConflict。
 // 每次调用创建新 Execution；失败时尽可能返回该执行，供 Snapshot/Err 查询。
 // 业务副作用仍需调用方幂等、事务或 outbox；本库不承诺 exactly-once。
-func (r *Runtime) Run(ctx context.Context, g *pulse.Graph, in pulse.Inputs, opts RunOptions) (*pulse.Execution, error) {
+func (r *Runtime) Run(ctx context.Context, g *flow.Graph, in flow.Inputs, opts RunOptions) (*flow.Execution, error) {
 	return r.execute(ctx, g, in, opts, false)
 }
 
 // Resume 从权威记录恢复，调用方须重新提供相同输入及业务版本。
 // 仅中断、宿主取消或可靠失败留下的 active 尝试可继续；最终真实失败的根尝试
 // 已耗尽该 RunID 的预算，Resume 不为它分配新预算。
-// 根图已有最终业务失败时返回 *pulse.CheckpointScopeFailure；返回的 Execution
+// 根图已有最终业务失败时返回 *pulseerrors.CheckpointScopeFailure；返回的 Execution
 // 尚未 Start，不发恢复事件或调用 BeforeStart，ReadOutput 不提供结果。
-func (r *Runtime) Resume(ctx context.Context, g *pulse.Graph, in pulse.Inputs, opts RunOptions) (*pulse.Execution, error) {
+func (r *Runtime) Resume(ctx context.Context, g *flow.Graph, in flow.Inputs, opts RunOptions) (*flow.Execution, error) {
 	return r.execute(ctx, g, in, opts, true)
 }
 
-func (r *Runtime) execute(ctx context.Context, g *pulse.Graph, in pulse.Inputs, opts RunOptions, resume bool) (execution *pulse.Execution, err error) {
+func (r *Runtime) execute(ctx context.Context, g *flow.Graph, in flow.Inputs, opts RunOptions, resume bool) (execution *flow.Execution, err error) {
 	return r.executeSession(ctx, g, in, opts, resume, nil, nil)
 }
 
-func (r *Runtime) executeSession(ctx context.Context, g *pulse.Graph, in pulse.Inputs, opts RunOptions, resume bool, claimed ClaimedSession, result *Outcome) (execution *pulse.Execution, err error) {
+func (r *Runtime) executeSession(ctx context.Context, g *flow.Graph, in flow.Inputs, opts RunOptions, resume bool, claimed ClaimedSession, result *Outcome) (execution *flow.Execution, err error) {
 	outcome := OutcomeRejected
 	var state *runState
 	started, waited := false, false
@@ -166,8 +167,8 @@ func (r *Runtime) executeSession(ctx context.Context, g *pulse.Graph, in pulse.I
 			Definition: d.fingerprint, RootScope: id, Scopes: make(map[string]ScopeRecord), Attempts: make(map[string]AttemptRecord)}
 	}
 	state = &runState{session: session, def: d, record: cloneRecord(stored), event: opts.OnEvent}
-	execOptions := append([]pulse.ExecOption(nil), opts.ExecOptions...)
-	execOptions = append(execOptions, pulse.WithExecCheckpoint(stored.RootScope, state.hooks()))
+	execOptions := append([]flow.ExecOption(nil), opts.ExecOptions...)
+	execOptions = append(execOptions, flow.WithExecCheckpoint(stored.RootScope, state.hooks()))
 	outcome = OutcomeRejected
 	execution, err = g.NewExecution(ctx, in, execOptions...)
 	if err != nil {
@@ -241,7 +242,7 @@ func (r *Runtime) executeSession(ctx context.Context, g *pulse.Graph, in pulse.I
 	return execution, err
 }
 
-func beforeStart(callback func(*pulse.Execution) error, execution *pulse.Execution) (err error) {
+func beforeStart(callback func(*flow.Execution) error, execution *flow.Execution) (err error) {
 	// 按正常返回识别兼容模式的 panic(nil)；operationPanic 保留 error 原因并脱敏正文。
 	returned := false
 	defer func() {
@@ -262,7 +263,7 @@ func checkpointError(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return &pulse.CheckpointError{Operation: op, Err: err}
+	return &pulseerrors.CheckpointError{Operation: op, Err: err}
 }
 
 func acquire(store Store, ctx context.Context, runID string) (session Session, err error) {
