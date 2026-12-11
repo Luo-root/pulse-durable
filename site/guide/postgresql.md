@@ -4,16 +4,20 @@
 
 本模块的 `go.mod` 固定独立构建使用的 Pulse 和 Durable 依赖。验证当前源码时，按[安装](installation.md)使用包含根模块和后端的工作区。
 
-## 1. 准备数据库与安装模块
+## 1. 准备数据库与示例工作区
 
 使用现有 PostgreSQL 服务或自行准备隔离的示例数据库。驱动为 `pgx/v5`、连接池为 `pgxpool`；模块不创建数据库。数据库管理员须先创建数据库和登录角色，允许该角色连接数据库、在数据库中创建 `pulse_durable` schema（数据库 CREATE 权限），并拥有该专用 schema 或具备初始化建表权限；后续还需要 schema USAGE 和表的 SELECT/INSERT/UPDATE 权限。初始化会建表并严格校验 schema 版本，不提供自动迁移。不要把其他业务对象放入专用 schema。
+
+在配对的 `pulse` 和 `pulse-durable` 源码旁创建示例模块，将 PostgreSQL 子模块加入工作区。 [安装](installation.md)
 
 ```sh
 mkdir durable-postgres
 cd durable-postgres
 go mod init example.com/durable-postgres
-go get github.com/Luo-root/pulse-durable/postgresstore@v0.1.1-0.20261108164227-4babad07420f
+go work init . ../pulse ../pulse-durable ../pulse-durable/postgresstore
 ```
+
+创建后按安装页的步骤[激活源码工作区](installation.md#activate-workspace)。
 
 通过环境变量提供 DSN，URI 或 pgx key/value 格式均可。以下仅为示例凭据，须按本机配置修改，并根据部署配置 TLS；不要将真实 DSN 提交到仓库或写入日志。PowerShell：
 
@@ -44,9 +48,9 @@ import (
     "log"
     "os"
 
-    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
     "github.com/Luo-root/pulse-durable/postgresstore"
+    flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -64,46 +68,46 @@ func run(resume bool) (err error) {
     defer func() { err = errors.Join(err, store.Close()) }()
     runtime, err := durable.New(store, durable.NewCodecs())
     if err != nil { return err }
-    input := pulse.NewKey[int]("input")
-    prepared := pulse.NewKey[int]("prepared")
-    output := pulse.NewKey[int]("output")
-    graph, err := pulse.New("database-recovery", "Recover a persisted workflow")
+    input := flow.NewKey[int]("input")
+    prepared := flow.NewKey[int]("prepared")
+    output := flow.NewKey[int]("output")
+    graph, err := flow.New("database-recovery", "Recover a persisted workflow")
     if err != nil { return err }
-    if err = graph.DeclareInput(pulse.NewPort(input)); err != nil { return err }
-    if err = graph.DeclareOutput(pulse.NewPort(output)); err != nil { return err }
-    if err = graph.Add(pulse.NewNode("upstream", "Prepare input",
-        pulse.Requires(input), pulse.Provides(prepared),
-        func(rc *pulse.RunCtx) error {
-            value, err := pulse.Get(rc, input)
+    if err = graph.DeclareInput(flow.NewPort(input)); err != nil { return err }
+    if err = graph.DeclareOutput(flow.NewPort(output)); err != nil { return err }
+    if err = graph.Add(flow.NewNode("upstream", "Prepare input",
+        flow.Requires(input), flow.Provides(prepared),
+        func(rc *flow.RunCtx) error {
+            value, err := flow.Get(rc, input)
             if err != nil { return err }
             fmt.Println("enter upstream:", value)
-            return pulse.Set(rc, prepared, value)
+            return flow.Set(rc, prepared, value)
         })); err != nil { return err }
-    if err = graph.Add(pulse.NewNode("downstream", "Add one",
-        pulse.Requires(prepared), pulse.Provides(output),
-        func(rc *pulse.RunCtx) error {
-            value, err := pulse.Get(rc, prepared)
+    if err = graph.Add(flow.NewNode("downstream", "Add one",
+        flow.Requires(prepared), flow.Provides(output),
+        func(rc *flow.RunCtx) error {
+            value, err := flow.Get(rc, prepared)
             if err != nil { return err }
             fmt.Println("enter downstream:", value)
             if !resume {
                 fmt.Println("simulate process exit: 75")
                 os.Exit(75)
             }
-            return pulse.Set(rc, output, value+1)
+            return flow.Set(rc, output, value+1)
         })); err != nil { return err }
-    var inputs pulse.Inputs
-    if err = pulse.Seed(&inputs, input, 41); err != nil { return err }
+    var inputs flow.Inputs
+    if err = flow.Seed(&inputs, input, 41); err != nil { return err }
     options := durable.RunOptions{RunID: "database-demo-001", Version: "increment/1"}
-    var execution *pulse.Execution
+    var execution *flow.Execution
     if resume {
         execution, err = runtime.Resume(ctx, graph, inputs, options)
     } else {
         execution, err = runtime.Run(ctx, graph, inputs, options)
     }
     if err != nil { return err }
-    value, state, err := pulse.ReadOutput(execution, output)
+    value, state, err := flow.ReadOutput(execution, output)
     if err != nil { return err }
-    if state != pulse.SlotStateReady { return fmt.Errorf("unexpected output state: %s", state) }
+    if state != flow.SlotStateReady { return fmt.Errorf("unexpected output state: %s", state) }
     fmt.Println("result:", value, state)
     return nil
 }
@@ -112,7 +116,6 @@ func run(resume bool) (err error) {
 ## 3. Run、退出与 Resume
 
 ```sh
-go mod tidy
 go run .
 # 上一个命令故意退出后，单独执行：
 go run . -resume
@@ -133,7 +136,7 @@ enter downstream: 41
 result: 42 ready
 ```
 
-下游在上游 Apply 确认并发布 `prepared` 后才退出。第二个进程跳过已确认上游，从函数开头执行未确认下游，最后通过 `pulse.ReadOutput` 读取新 Execution 的声明出口，而非直接解码数据库记录。`os.Exit(75)` 不执行 defer；PostgreSQL 连接断开后由服务端释放 advisory lock，检测可能不是瞬时的。`go run` 包装命令可能返回 1 并打印 `exit status 75`，不等于业务程序退出码。需要直接查看时先 `go build -o durable-postgres.exe .`，在 PowerShell 执行 `.\durable-postgres.exe`、检查 `$LASTEXITCODE`，再执行 `.\durable-postgres.exe -resume`。
+下游在上游 Apply 确认并发布 `prepared` 后才退出。第二个进程跳过已确认上游，从函数开头执行未确认下游，最后通过 `flow.ReadOutput` 读取新 Execution 的声明出口，而非直接解码数据库记录。`os.Exit(75)` 不执行 defer；PostgreSQL 连接断开后由服务端释放 advisory lock，检测可能不是瞬时的。`go run` 包装命令可能返回 1 并打印 `exit status 75`，不等于业务程序退出码。需要直接查看时先 `go build -o durable-postgres.exe .`，在 PowerShell 执行 `.\durable-postgres.exe`、检查 `$LASTEXITCODE`，再执行 `.\durable-postgres.exe -resume`。
 
 再次 `-resume` 只读取已确认成果；再次 Run 同 RunID 返回 `ErrConflict`。新业务分配新 RunID，不覆盖旧记录。恢复保留相同图、输入、Version 与 Codec 契约；函数或闭包语义变化需主动升级业务 Version。若本机无 DSN，只能编译示例，不能称 PostgreSQL 已实跑或数据库验收通过。
 

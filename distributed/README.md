@@ -14,21 +14,18 @@
 
 ## 源码接入
 
-需要 **Go 1.26+、PostgreSQL 16+**。`distributed` 是独立模块，当前尚无发布 tag。以下直接使用源码工作区，不依赖不存在的 `distributed/v0.2.0`：
+需要 **Go 1.26+、PostgreSQL 16+**。在配对的 `pulse` 和 `pulse-durable` 源码旁创建示例模块，将 `distributed` 与两个根模块纳入同一工作区。
 
 ```sh
-git clone https://github.com/Luo-root/pulse-durable.git
 mkdir distributed-demo
 cd distributed-demo
 go mod init example.com/distributed-demo
-go mod edit -go=1.26.0
-go mod edit -require=github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
-go mod edit -require=github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a
-go mod edit -require=github.com/Luo-root/pulse-durable/distributed@v0.0.0
-go work init . ../pulse-durable ../pulse-durable/distributed
+go work init . ../pulse ../pulse-durable ../pulse-durable/distributed
 ```
 
-`v0.0.0` 是工作区中的占位版本。源码联调使用当前 Durable 根模块和 `distributed/`。设置 `GOWORK=off` 后可用 `go.mod` 中固定的依赖验证独立构建。已有工作区的项目可把两个目录加入现有 `go.work`。 [go.mod](go.mod)
+创建 `go.work` 后，按安装指南中的「激活源码工作区」一节设置 `GOWORK`。 [安装指南](../site/guide/installation.md)
+
+已有工作区可用 `go work use` 加入这些目录。独立构建 `distributed` 模块时，设置 `GOWORK=off` 以使用其 `go.mod` 中固定的依赖。 [go.mod](go.mod)
 
 以下旧开发提交可在单独项目中配合原有依赖使用。当前页的代码示例使用上面的源码工作区。
 
@@ -76,7 +73,6 @@ import (
     "os/signal"
     "time"
 
-    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
     d "github.com/Luo-root/pulse-durable/distributed"
     "github.com/Luo-root/pulse-durable/distributed/postgres"
@@ -88,17 +84,17 @@ type Document struct { Text string `json:"text"` }
 var id = d.Identity{Namespace: "documents", RunID: "document-001"}
 
 func assembly() (d.Assembly, error) {
-    g, err := pulse.New("document", "Copy a document")
+    g, err := flow.New("document", "Copy a document")
     if err != nil { return d.Assembly{}, err }
-    input := pulse.NewKey[Document]("input")
-    output := pulse.NewKey[Document]("output")
-    if err = g.DeclareInput(pulse.NewPort(input)); err != nil { return d.Assembly{}, err }
-    if err = g.DeclareOutput(pulse.NewPort(output)); err != nil { return d.Assembly{}, err }
-    if err = g.Add(pulse.NewNode("copy", "Copy", pulse.Requires(input), pulse.Provides(output),
-        func(rc *pulse.RunCtx) error {
-            v, err := pulse.Get(rc, input)
+    input := flow.NewKey[Document]("input")
+    output := flow.NewKey[Document]("output")
+    if err = g.DeclareInput(flow.NewPort(input)); err != nil { return d.Assembly{}, err }
+    if err = g.DeclareOutput(flow.NewPort(output)); err != nil { return d.Assembly{}, err }
+    if err = g.Add(flow.NewNode("copy", "Copy", flow.Requires(input), flow.Provides(output),
+        func(rc *flow.RunCtx) error {
+            v, err := flow.Get(rc, input)
             if err != nil { return err }
-            return pulse.Set(rc, output, v)
+            return flow.Set(rc, output, v)
         })); err != nil { return d.Assembly{}, err }
     keys := flow.NewRegistry()
     if err = flow.RegisterKey(keys, input); err != nil { return d.Assembly{}, err }
@@ -159,8 +155,8 @@ func run() error {
     case "submit":
         a, err := assembly()
         if err != nil { return err }
-        var in pulse.Inputs
-        if err = pulse.Seed(&in, pulse.NewKey[Document]("input"), Document{Text: "Hello"}); err != nil { return err }
+        var in flow.Inputs
+        if err = flow.Seed(&in, flow.NewKey[Document]("input"), Document{Text: "Hello"}); err != nil { return err }
         task, err := d.NewTask(ctx, id, "copy", "document/1", a.Graph, in, a.Codecs)
         if err != nil { return err }
         result, err := c.Submit(ctx, task)
@@ -190,7 +186,6 @@ func main() {
 ```
 
 ```sh
-go mod tidy
 go build -o demo .
 # 仅迁移进程注入 PULSE_ADMIN_DSN：
 ./demo migrate
@@ -214,7 +209,7 @@ go build -o demo .
 
 输入必须能编码成有限载荷：最大 4 MiB，任务封装最大 8 MiB，Codec 清单最多 4096 项；检查点最大 16 MiB。PostgreSQL 的 16 MiB 预算按当前完整 `EncodeSnapshot` 字节数计算，保留 nil/empty、base64、JSON 转义和 revision 位数。每次 Apply 仅计数变更对象；数据库从实际 wire 和当前对象/容器账本独立计算，与 head、batch、guard、receipt、event 原子发布。越界返回 `postgres.ErrSnapshotLimit`（可用 `errors.Is(err, durable.ErrLimitExceeded)`），拒绝不产生这些发布。压缩历史不会重置当前快照预算；活跃日志的 256 MiB/100000 批预算仍独立存在。Load 校验账本与重放后的快照大小，不一致时拒绝，不自动修复。不要提交函数、channel 或进程内地址。
 
-PostgreSQL 预算协议为 `snapshot_budget_version=2`，对应 snapshot envelope `2` / batch wire `2`；每个 API/maintenance 请求都要求该版本，已连接的旧客户端也会安全拒绝。`New` 在连接数据库前检查根模块是否提供 `ChangeBatch.SnapshotSizeDelta`，缺少时返回 `ErrSnapshotBudgetUnsupported`；该检查不证明旧根模块理解当前编码。go.mod 已固定包含本轮根包契约的公开开发 pin `v0.1.1-0.20261108162459-ccc90d4b53c3`，它是可下载开发提交而非 tag。独立模块 build/vet 使用 `GOWORK=off` 验证实际根依赖，源码联合回归使用包含根模块与 `distributed` 的工作区；完整 distributed 开发 pin 为 `v0.0.0-20261108164227-4babad07420f`，不是发布 tag。
+PostgreSQL 预算协议为 `snapshot_budget_version=2`，对应 snapshot envelope `2` / batch wire `2`；每个 API/maintenance 请求都要求该版本，已连接的旧客户端也会安全拒绝。`New` 在连接数据库前检查根模块是否提供 `ChangeBatch.SnapshotSizeDelta`，缺少时返回 `ErrSnapshotBudgetUnsupported`；该检查不证明旧根模块理解当前编码。独立构建用 `GOWORK=off` 验证 `go.mod` 固定的依赖，源码联测使用上文的配对工作区。 [go.mod](go.mod)
 
 ## 语义历史能力边界
 

@@ -6,7 +6,7 @@
 
 `durable.New(store, codecs)` 创建 Runtime，不读取存储，也不执行业务。Store 和 Codecs 必须非 nil；Store 的 typed nil 也会被拒绝。
 
-同一个 Runtime 可以并发运行不同 RunID。每次 `Run` 或 `Resume` 创建新的 `pulse.Execution`，在启动、等待及收尾期间持有同一 RunID 的独占 Session，然后关闭 Session。
+同一个 Runtime 可以并发运行不同 RunID。每次 `Run` 或 `Resume` 创建新的 `flow.Execution`，在启动、等待及收尾期间持有同一 RunID 的独占 Session，然后关闭 Session。
 
 | 方法 | 记录前置条件 | 行为 |
 | --- | --- | --- |
@@ -15,7 +15,7 @@
 
 `Run` 遇到已有记录返回 `ErrConflict`；`Resume` 遇到不存在的记录返回 `ErrNotFound`。方法不会自动切换。不同 Store 是否共享所有权与数据，由后端决定。
 
-两者都返回 `(*pulse.Execution, error)`。前置阶段失败可能尚未创建 Execution；后续失败尽可能返回 Execution 供 `Snapshot`、`Err` 查询。应先检查返回错误，不能仅按 Execution 是否存在判断成功。恢复校验或回调也可能在图尚未启动时失败。
+两者都返回 `(*flow.Execution, error)`。前置阶段失败可能尚未创建 Execution；后续失败尽可能返回 Execution 供 `Snapshot`、`Err` 查询。应先检查返回错误，不能仅按 Execution 是否存在判断成功。恢复校验或回调也可能在图尚未启动时失败。
 
 ## RunOptions
 
@@ -23,9 +23,9 @@
 | --- | --- |
 | `RunID string` | 必填，非空且为有效 UTF-8 文本；非法 RunID 在访问 Store 前作为参数错误拒绝 |
 | `Version string` | 必填，非空且为有效 UTF-8 文本，不要求 SemVer；非法文本在访问 Store 前作为参数错误拒绝，恢复时须与记录一致 |
-| `ExecOptions []pulse.ExecOption` | 本次执行使用的 Pulse 选项，例如本次 Observer |
+| `ExecOptions []flow.ExecOption` | `core/flow` 提供的本次执行选项，例如本次 Observer |
 | `OnEvent func(Event) error` | 可选，同步报告 Durable 恢复事实；错误或 panic 停止本次执行 |
-| `BeforeStart func(*pulse.Execution) error` | 可选，在恢复装配后、Start 前登记宿主流订阅；错误或 panic 取消执行并释放 Session |
+| `BeforeStart func(*flow.Execution) error` | 可选，在恢复装配后、Start 前登记宿主流订阅；错误或 panic 取消执行并释放 Session |
 
 context 必须非 nil；调用入口已取消或到期的 context 会被拒绝。图须有效，普通键、消息元素、游标和显式状态的真实类型须有合适 Codec；受管流端点只存 descriptor。宿主可在 BeforeStart 中 SubscribeStream 并启动读取任务，任务在 Start 后 Receive、Ack 或 Stop，并在执行取消时退出。Run/Resume 持续持有会话并等待读取义务完成。
 
@@ -67,7 +67,7 @@ RunID 表示一项业务运行的身份，应保持稳定。新业务分配新 R
 
 ## 读取出口
 
-`pulse.ReadOutput(execution, key)` 读取本次执行的声明出口，键须与 `DeclareOutput` 同名同类型。它不等待执行完成，不创建槽位，也不读取任意内部键。
+`flow.ReadOutput(execution, key)` 读取本次执行的声明出口，键须与 `DeclareOutput` 同名同类型。它不等待执行完成，不创建槽位，也不读取任意内部键。
 
 | 情况 | 返回语义 |
 | --- | --- |

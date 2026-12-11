@@ -1,6 +1,6 @@
 # Observation and stable run identity
 
-This page explains how to distinguish a fresh retry from recovery of an unfinished attempt. The observation interfaces live in `github.com/Luo-root/pulse/core/flow`. Records and sinks live in `github.com/Luo-root/pulse/observe`. See [Installation](installation.md) for the matching dependencies.
+This page explains how to distinguish a fresh retry from recovery of an unfinished attempt. Import `github.com/Luo-root/pulse/core/flow` as `flow` for the observation interfaces. Records and sinks live in `github.com/Luo-root/pulse/observe`. See [Installation](installation.md) for the matching dependencies.
 
 ## Distinguish runs, processes and attempts
 
@@ -17,7 +17,7 @@ This page explains how to distinguish a fresh retry from recovery of an unfinish
 
 ## Attach RunID once during setup
 
-RecordObserver implements Core's optional aspect observation interface. Existing `pulse.Retry(3, 0)` usage automatically emits `pulse.aspect` records after installing the observer, without logging in every node. Durable supplies only the attribute key. The following `runIDSink` is host code, assembled once per Run/Resume using the same RunID.
+RecordObserver implements Core's optional aspect observation interface. After you install the observer, `flow.Retry(3, 0)` automatically emits `pulse.aspect` records. Durable supplies only the attribute key. The following `runIDSink` is host code, assembled once per Run/Resume using the same RunID.
 
 Record.Attrs has reference semantics, and a Sink consumes its input read-only. A wrapper must copy the four supported scalar types with Range before adding RunID, preserving the caller's record and other MultiSink members:
 
@@ -55,6 +55,6 @@ Resumed is optional bridge observation metadata and never enters RunRecord JSON.
 
 Normal skipping represents an absent result, ends as skipped with Err=nil, and never retries. Host cancellation retains the active cursor under existing recovery rules. Panic remains failure and follows the original Retry budget; reliable checkpoint failure cannot become a normal skip. Complete-node Commit follows the full aspect chain, so one aspect reporting completed does not prove durable node confirmation.
 
-The five Observer lifecycle callback counts remain unchanged, and optional aspect observer panic does not change business results. Durable's existing `RunOptions.OnEvent` recovery callback still stops recovery on error; keep those error contracts distinct. Custom aspects automatically report entry/exit only when explicitly wrapped with `pulse.NamedAspect("approval", aspect)`. Application code supplies facts such as approval reasons. Message retries do not share node attempt numbering.
+The five Observer lifecycle callback counts remain unchanged, and optional aspect observer panic does not change business results. Durable's existing `RunOptions.OnEvent` recovery callback still stops recovery on error; keep those error contracts distinct. Custom aspects automatically report entry/exit only when explicitly wrapped with `flow.NamedAspect("approval", aspect)`. Application code supplies facts such as approval reasons. Message retries do not share node attempt numbering.
 
 Continue with [subgraphs and retries](subgraphs.md), [process exit and recovery](recovery.md), and the [Core observation reference](https://luo-root.github.io/pulse/en/packages/observe/).

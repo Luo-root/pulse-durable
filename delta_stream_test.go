@@ -1,7 +1,7 @@
 package durable
 
 import (
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"reflect"
 	"testing"
 )
@@ -86,7 +86,7 @@ func TestDeltaIsMandatoryWithoutOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.Run(t.Context(), g, pulse.Inputs{}, testOptions("legacy-explicit")); err != nil {
+	if _, err = r.Run(t.Context(), g, flow.Inputs{}, testOptions("legacy-explicit")); err != nil {
 		t.Fatal(err)
 	}
 	if o.calls < 10 || len(o.seeds) != 1 || total != 55 {

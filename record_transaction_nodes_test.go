@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestRecordTransactionScopeAndNodeBatch(t *testing.T) {
@@ -242,9 +242,9 @@ func TestRecordTransactionRuntimeNodeConfirmationAtomic(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			store := &evolutionStore{Store: NewMemoryStore()}
 			g := testGraph(t, "atomic")
-			key := pulse.NewKey[int]("out")
-			testAdd(t, g, pulse.NewNode("work", "", nil, pulse.Provides(key), func(rc *pulse.RunCtx) error { return pulse.Set(rc, key, 7) }))
-			if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
+			key := flow.NewKey[int]("out")
+			testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 7) }))
+			if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
 				t.Fatal(err)
 			}
 			observed := false
@@ -270,13 +270,13 @@ func TestRecordTransactionRuntimeNodeConfirmationAtomic(t *testing.T) {
 				}
 				return nil
 			}
-			_, err := testRuntime(t, store, NewCodecs()).Run(t.Context(), g, pulse.Inputs{}, testOptions("atomic"))
+			_, err := testRuntime(t, store, NewCodecs()).Run(t.Context(), g, flow.Inputs{}, testOptions("atomic"))
 			if !observed || (err != nil) != (mode != "success") {
 				t.Fatalf("unexpected Runtime result: observed=%v err=%v", observed, err)
 			}
 			store.assertHistory(t)
 			store.after = nil
-			if _, err := testRuntime(t, store, NewCodecs()).Resume(t.Context(), g, pulse.Inputs{}, testOptions("atomic")); err != nil {
+			if _, err := testRuntime(t, store, NewCodecs()).Resume(t.Context(), g, flow.Inputs{}, testOptions("atomic")); err != nil {
 				t.Fatal(err)
 			}
 			store.assertHistory(t)

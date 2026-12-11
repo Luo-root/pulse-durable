@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/recordio"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -139,16 +139,16 @@ func TestRuntimeRejectsInvalidFileMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g, err := pulse.New(graphID, "")
+			g, err := flow.New(graphID, "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			k := pulse.NewKey[int](name)
-			if err = g.Add(pulse.NewNode(nodeID, "", nil, pulse.Provides(k), func(rc *pulse.RunCtx) error { return pulse.Set(rc, k, 7) })); err != nil {
+			k := flow.NewKey[int](name)
+			if err = g.Add(flow.NewNode(nodeID, "", nil, flow.Provides(k), func(rc *flow.RunCtx) error { return flow.Set(rc, k, 7) })); err != nil {
 				t.Fatal(err)
 			}
 			opts := durable.RunOptions{RunID: "run", Version: version}
-			if _, err = rt.Run(t.Context(), g, pulse.Inputs{}, opts); err == nil {
+			if _, err = rt.Run(t.Context(), g, flow.Inputs{}, opts); err == nil {
 				t.Fatal("bad metadata run succeeded")
 			}
 			ss := acquireTestSession(t, store, "run")
@@ -162,7 +162,7 @@ func TestRuntimeRejectsInvalidFileMetadata(t *testing.T) {
 				}
 			}
 			ss.Close()
-			if _, err = rt.Resume(t.Context(), g, pulse.Inputs{}, opts); err == nil {
+			if _, err = rt.Resume(t.Context(), g, flow.Inputs{}, opts); err == nil {
 				t.Fatal("bad metadata resume succeeded")
 			}
 		})
@@ -208,28 +208,28 @@ func testRuntimeFileValue[T any](t *testing.T, codecs *durable.Codecs, value T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := pulse.New("图/🚀", "")
+	g, err := flow.New("图/🚀", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := pulse.NewKey[T]("结果/α")
+	k := flow.NewKey[T]("结果/α")
 	var calls atomic.Int32
-	if err = g.Add(pulse.NewNode("节点/中", "", nil, pulse.Provides(k), func(rc *pulse.RunCtx) error { calls.Add(1); return pulse.Set(rc, k, value) })); err != nil {
+	if err = g.Add(flow.NewNode("节点/中", "", nil, flow.Provides(k), func(rc *flow.RunCtx) error { calls.Add(1); return flow.Set(rc, k, value) })); err != nil {
 		t.Fatal(err)
 	}
-	if err = g.DeclareOutput(pulse.NewPort(k)); err != nil {
+	if err = g.DeclareOutput(flow.NewPort(k)); err != nil {
 		t.Fatal(err)
 	}
 	opts := durable.RunOptions{RunID: "运行/中", Version: "版本/α"}
-	if _, err = rt.Run(context.Background(), g, pulse.Inputs{}, opts); err != nil {
+	if _, err = rt.Run(context.Background(), g, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
-	e, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts)
+	e, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, state, err := pulse.ReadOutput(e, k)
-	if err != nil || state != pulse.SlotStateReady || !reflect.DeepEqual(got, value) || calls.Load() != 1 {
+	got, state, err := flow.ReadOutput(e, k)
+	if err != nil || state != flow.SlotStateReady || !reflect.DeepEqual(got, value) || calls.Load() != 1 {
 		t.Fatalf("value changed: %v %s %d", err, state, calls.Load())
 	}
 }

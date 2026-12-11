@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // BenchmarkSQLiteRuntimeRunResume 测量完整 Runtime -> RunRecord ->
@@ -15,26 +15,26 @@ import (
 // 本地开销检查，不是速度承诺；任何持久化或输出错误均使测试失败。
 func BenchmarkSQLiteRuntimeRunResume(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "runs.sqlite")
-	g, err := pulse.New("sqlite-cost", "")
+	g, err := flow.New("sqlite-cost", "")
 	if err != nil {
 		b.Fatal(err)
 	}
-	one, result := pulse.NewKey[int]("one"), pulse.NewKey[int]("result")
+	one, result := flow.NewKey[int]("one"), flow.NewKey[int]("result")
 	calls := 0
-	if err := g.Add(pulse.NewNode("first", "", nil, pulse.Provides(one), func(rc *pulse.RunCtx) error { calls++; return pulse.Set(rc, one, 41) })); err != nil {
+	if err := g.Add(flow.NewNode("first", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error { calls++; return flow.Set(rc, one, 41) })); err != nil {
 		b.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("second", "", pulse.Requires(one), pulse.Provides(result), func(rc *pulse.RunCtx) error {
+	if err := g.Add(flow.NewNode("second", "", flow.Requires(one), flow.Provides(result), func(rc *flow.RunCtx) error {
 		calls++
-		v, err := pulse.Get(rc, one)
+		v, err := flow.Get(rc, one)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, v+1)
+		return flow.Set(rc, result, v+1)
 	})); err != nil {
 		b.Fatal(err)
 	}
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
@@ -51,7 +51,7 @@ func BenchmarkSQLiteRuntimeRunResume(b *testing.B) {
 				b.Fatal(err)
 			}
 			opts := durable.RunOptions{RunID: fmt.Sprintf("run-%d", i), Version: "cost/1"}
-			if _, err := rt.Run(context.Background(), g, pulse.Inputs{}, opts); err != nil {
+			if _, err := rt.Run(context.Background(), g, flow.Inputs{}, opts); err != nil {
 				b.Fatal(err)
 			}
 			if err := s.Close(); err != nil {
@@ -66,12 +66,12 @@ func BenchmarkSQLiteRuntimeRunResume(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			e, err := rt.Resume(context.Background(), g, pulse.Inputs{}, opts)
+			e, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts)
 			if err != nil {
 				b.Fatal(err)
 			}
-			v, state, err := pulse.ReadOutput(e, result)
-			if err != nil || state != pulse.SlotStateReady || v != 42 {
+			v, state, err := flow.ReadOutput(e, result)
+			if err != nil || state != flow.SlotStateReady || v != 42 {
 				b.Fatalf("output=%d state=%s err=%v", v, state, err)
 			}
 			ss, err := reopened.Acquire(context.Background(), opts.RunID)

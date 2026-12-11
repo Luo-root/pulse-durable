@@ -4,16 +4,16 @@
 
 ## 1. 准备模块
 
-需要 Go 1.26 或更高版本，以及能够下载 Go 模块的环境。执行：
+需要 Go 1.26 或更高版本。按安装指南准备同级的 `pulse` 和 `pulse-durable` 源码目录。已在安装步骤创建 `durable-quickstart` 工作区的读者可直接进入下一节。 [安装](installation.md)
 
 ```sh
 mkdir durable-quickstart
 cd durable-quickstart
 go mod init example.com/durable-quickstart
-go get github.com/Luo-root/pulse-durable@v0.1.0
+go work init . ../pulse ../pulse-durable
 ```
 
-如果已按[安装](installation.md)创建模块，直接继续。本教程以目标 v0.1.0 为 API 基线，依赖 Pulse v0.5.0；这是发版准备，发布状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准，相应 tag 发布前安装命令尚不可用。
+创建后按安装页的步骤[激活源码工作区](installation.md#activate-workspace)。
 
 ## 2. 创建 main.go
 
@@ -27,8 +27,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -42,31 +42,31 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := pulse.NewKey[int]("input")
-	output := pulse.NewKey[int]("output")
-	graph, err := pulse.New("quickstart", "Add one")
+	input := flow.NewKey[int]("input")
+	output := flow.NewKey[int]("output")
+	graph, err := flow.New("quickstart", "Add one")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(pulse.NewNode("add", "Add one",
-		pulse.Requires(input), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := graph.Add(flow.NewNode("add", "Add one",
+		flow.Requires(input), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, output, value+1)
+			return flow.Set(rc, output, value+1)
 		})); err != nil {
 		return err
 	}
-	var inputs pulse.Inputs
-	if err := pulse.Seed(&inputs, input, 41); err != nil {
+	var inputs flow.Inputs
+	if err := flow.Seed(&inputs, input, 41); err != nil {
 		return err
 	}
 	execution, err := runtime.Run(context.Background(), graph, inputs,
@@ -74,11 +74,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	if err != nil {
 		return err
 	}
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		return fmt.Errorf("unexpected output state: %s", state)
 	}
 	fmt.Println("result:", value, state)
@@ -99,7 +99,6 @@ func run() error {
 在 `main.go` 所在模块目录执行：
 
 ```sh
-go mod tidy
 go run .
 ```
 

@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 此小型合成测试仍可检查协议边界值；其名称
@@ -134,7 +134,7 @@ func TestChangeBatchWireRealRuntimeManagedFiveHundredRoundsAndResume(t *testing.
 		t.Fatal(err)
 	}
 	opts := testOptions("wire-runtime-500")
-	if _, err := runtime.Run(t.Context(), graph, pulse.Inputs{}, opts); err != nil {
+	if _, err := runtime.Run(t.Context(), graph, flow.Inputs{}, opts); err != nil {
 		if store.lastError != nil {
 			t.Fatal(store.lastError)
 		}
@@ -162,7 +162,7 @@ func TestChangeBatchWireRealRuntimeManagedFiveHundredRoundsAndResume(t *testing.
 	// 即使重新执行算出相同的最终总和，哨兵也能检测到。
 	total = -1
 	beforeResumeTotal := total
-	if _, err := runtime.Resume(t.Context(), graph, pulse.Inputs{}, opts); err != nil {
+	if _, err := runtime.Resume(t.Context(), graph, flow.Inputs{}, opts); err != nil {
 		t.Fatal(err)
 	}
 	if total != beforeResumeTotal {

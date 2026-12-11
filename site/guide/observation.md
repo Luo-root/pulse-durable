@@ -1,6 +1,6 @@
 # 观测与稳定运行身份
 
-本页面向需要从日志判断“新重试，还是恢复了上次未完成尝试”的服务开发者。配对依赖见[安装](installation.md)，观测接口来自 `github.com/Luo-root/pulse/core/flow`，记录和 Sink 来自 `github.com/Luo-root/pulse/observe`。
+本页面向需要从日志判断“新重试，还是恢复了上次未完成尝试”的服务开发者。观测接口来自 `github.com/Luo-root/pulse/core/flow`，本文将其导入为 `flow`。记录和 Sink 来自 `github.com/Luo-root/pulse/observe`。配对依赖见[安装](installation.md)。
 
 ## 区分运行、进程与尝试
 
@@ -17,7 +17,7 @@
 
 ## 一次装配稳定 RunID
 
-RecordObserver 已实现 Core 的可选切面观察接口。业务保持原有 `pulse.Retry(3, 0)`，安装观察者后自动产出 `pulse.aspect` 记录，无需每个节点手写日志。Durable 只提供属性键；下面的 `runIDSink` 是宿主代码，每次 Run/Resume 为相同 RunID 装配一次即可。
+RecordObserver 已实现 Core 的可选切面观察接口。安装观察者后，`flow.Retry(3, 0)` 会自动产出 `pulse.aspect` 记录，无需每个节点手写日志。Durable 只提供属性键；下面的 `runIDSink` 是宿主代码，每次 Run/Resume 为相同 RunID 装配一次即可。
 
 `Record.Attrs` 有引用语义，Sink 应只读消费收到的记录。包装出口须先通过 Range 复制四种支持的标量，再补 RunID，避免影响调用方或 MultiSink 的其他成员：
 
@@ -55,6 +55,6 @@ GOWORK=off go test -race -count=1 -timeout=90s -v -run '^TestRetryObservationAcr
 
 正常 skip 是缺少结果，结束记录为 skipped、Err=nil，不重试；宿主取消保持活跃游标，可按原恢复规则继续。panic 仍是失败并遵守原 Retry 预算，可靠检查点失败不能被改写为 skip。完整节点 Commit 发生在完整切面链结束后，某层切面 completed 不代表节点已持久确认。
 
-Observer 五种生命周期回调次数不变；额外切面观察回调的 panic 不改变业务结果。Durable 的 `RunOptions.OnEvent` 是已有的恢复回调，其错误仍会停止本次恢复，不能把两种回调的错误契约混同。自定义切面只有通过 `pulse.NamedAspect("approval", aspect)` 显式包装才自动记录进出，审批原因等业务事实由应用自行报告；消息级重试不混入节点尝试编号。
+Observer 五种生命周期回调次数不变；额外切面观察回调的 panic 不改变业务结果。Durable 的 `RunOptions.OnEvent` 是已有的恢复回调，其错误仍会停止本次恢复，不能把两种回调的错误契约混同。自定义切面只有通过 `flow.NamedAspect("approval", aspect)` 显式包装才自动记录进出，审批原因等业务事实由应用自行报告；消息级重试不混入节点尝试编号。
 
 下一步见[子图与重试恢复](subgraphs.md)、[进程退出与恢复](recovery.md)及 [Core 观测参考](https://luo-root.github.io/pulse/packages/observe/)。

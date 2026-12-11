@@ -1,7 +1,5 @@
 # Value codecs
 
-This page targets the Durable v0.1.0 API, requiring Go 1.26+ and Pulse v0.5.0. Check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases): installation commands are unavailable before tag publication; see [Installation](installation.md) for alternatives.
-
 Use this page to persist business structs, named types, or values needing a special encoding. Durable resolves codecs by the actual Go type. Similar-looking types, or types with the same underlying representation, do not necessarily share a registration.
 
 ## 1. Identify types that need registration
@@ -22,14 +20,16 @@ Use `RegisterJSON[T]` for concrete types suitable for standard JSON. Implement `
 
 ## 2. Run a business struct example
 
-Requires Go 1.26 or later. Create a new module:
+Use Go 1.26 or later and create an example module alongside matching `pulse` and `pulse-durable` checkouts. [Installation](installation.md)
 
 ```sh
 mkdir durable-codecs
 cd durable-codecs
 go mod init example.com/durable-codecs
-go get github.com/Luo-root/pulse-durable@v0.1.0
+go work init . ../pulse ../pulse-durable
 ```
+
+After creating `go.work`, [activate the source workspace](installation.md#activate-workspace).
 
 Save this complete program as `main.go`. It registers `Document`, runs once, then restores from the same in-process Store and reads a struct outlet.
 
@@ -41,8 +41,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type Document struct {
@@ -65,34 +65,34 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := pulse.NewKey[Document]("document")
-	output := pulse.NewKey[Document]("summary")
-	graph, err := pulse.New("document-codecs", "Persist a document")
+	input := flow.NewKey[Document]("document")
+	output := flow.NewKey[Document]("summary")
+	graph, err := flow.New("document-codecs", "Persist a document")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(pulse.NewNode("summarize", "Summarize",
-		pulse.Requires(input), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := graph.Add(flow.NewNode("summarize", "Summarize",
+		flow.Requires(input), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
 			fmt.Println("enter summarize")
-			return pulse.Set(rc, output, Document{
+			return flow.Set(rc, output, Document{
 				ID: value.ID, Text: "summary(" + value.Text + ")",
 			})
 		})); err != nil {
 		return err
 	}
-	var inputs pulse.Inputs
-	if err := pulse.Seed(&inputs, input, Document{ID: "doc-001", Text: "Hello"}); err != nil {
+	var inputs flow.Inputs
+	if err := flow.Seed(&inputs, input, Document{ID: "doc-001", Text: "Hello"}); err != nil {
 		return err
 	}
 	options := durable.RunOptions{RunID: "document-codecs-001", Version: "document/1"}
@@ -103,11 +103,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	if err != nil {
 		return err
 	}
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		return fmt.Errorf("unexpected output state: %s", state)
 	}
 	fmt.Println("result:", value.ID, value.Text, state)
@@ -118,7 +118,6 @@ func run() error {
 Run:
 
 ```sh
-go mod tidy
 go run .
 ```
 

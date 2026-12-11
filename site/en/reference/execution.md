@@ -6,7 +6,7 @@ This page defines Runtime, run identity, recovery compatibility, and recovery ev
 
 `durable.New(store, codecs)` constructs a Runtime without reading storage or executing business code. Store and Codecs must be non-nil; a typed nil Store is rejected too.
 
-One Runtime may run different RunIDs concurrently. Each `Run` or `Resume` creates a new `pulse.Execution`, holds the RunID's exclusive Session throughout startup, waiting, and cleanup, then closes the Session.
+One Runtime may run different RunIDs concurrently. Each `Run` or `Resume` creates a new `flow.Execution`, holds the RunID's exclusive Session throughout startup, waiting, and cleanup, then closes the Session.
 
 | Method | Record precondition | Behavior |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ One Runtime may run different RunIDs concurrently. Each `Run` or `Resume` create
 
 `Run` returns `ErrConflict` for an existing record. `Resume` returns `ErrNotFound` for a missing one. The methods do not switch automatically. The backend defines whether different Store instances share data and ownership.
 
-Both return `(*pulse.Execution, error)`. A preflight failure may occur before an Execution exists; later failures return the Execution when possible for `Snapshot` and `Err` inspection. Check the returned error first. An existing Execution does not prove success, and validation or callbacks can fail before the graph starts.
+Both return `(*flow.Execution, error)`. A preflight failure may occur before an Execution exists; later failures return the Execution when possible for `Snapshot` and `Err` inspection. Check the returned error first. An existing Execution does not prove success, and validation or callbacks can fail before the graph starts.
 
 ## RunOptions
 
@@ -23,9 +23,9 @@ Both return `(*pulse.Execution, error)`. A preflight failure may occur before an
 | --- | --- |
 | `RunID string` | Required, nonempty valid UTF-8 text; invalid RunID is rejected as an argument error before accessing Store |
 | `Version string` | Required, nonempty valid UTF-8 text; SemVer is not required. Invalid text is rejected as an argument error before accessing Store; it must match the record on recovery |
-| `ExecOptions []pulse.ExecOption` | Pulse options for this execution, such as its Observer |
+| `ExecOptions []flow.ExecOption` | Options from `core/flow` for this execution, such as its Observer |
 | `OnEvent func(Event) error` | Optional synchronous callback for Durable recovery facts; an error or panic stops this execution |
-| `BeforeStart func(*pulse.Execution) error` | Optional host stream registration after restore assembly and before Start; errors or panics cancel execution and release the Session |
+| `BeforeStart func(*flow.Execution) error` | Optional host stream registration after restore assembly and before Start; errors or panics cancel execution and release the Session |
 
 The context must be non-nil. A context already canceled or expired at entry is rejected. The graph must be valid. Ordinary keys, message elements, cursors, and explicit state need codecs for their actual Go types; managed endpoints persist only descriptors. In BeforeStart, the host can SubscribeStream and launch a reader that receives after Start, acknowledges or stops, and exits on execution cancellation. Run/Resume retain the Session and wait for reading obligations.
 
@@ -67,7 +67,7 @@ Host cancellation, exit, or reliable failure does not mark an otherwise active a
 
 ## Read outlets
 
-`pulse.ReadOutput(execution, key)` reads a declared outlet of this execution. The key must have the same name and type as `DeclareOutput`. It does not wait for completion, create slots, or read arbitrary internal keys.
+`flow.ReadOutput(execution, key)` reads a declared outlet of this execution. The key must have the same name and type as `DeclareOutput`. It does not wait for completion, create slots, or read arbitrary internal keys.
 
 | Condition | Return semantics |
 | --- | --- |

@@ -4,16 +4,18 @@ This page describes the current development branch's breaking `Initialize`/`Appl
 
 See the module `go.mod` for the Pulse and Durable dependencies used by standalone builds. Follow [Installation](installation.md) for a source workspace that includes the root module and backend.
 
-## 1. Install the independent module
+## 1. Prepare an example workspace
 
-Initialize a module in a new directory. The commands below install an earlier development version. Use the workspace from the installation guide for current source.
+Create the example module alongside matching `pulse` and `pulse-durable` checkouts and add the SQLite submodule to the workspace. [Installation](installation.md)
 
 ```sh
 mkdir durable-sqlite
 cd durable-sqlite
 go mod init example.com/durable-sqlite
-go get github.com/Luo-root/pulse-durable/sqlitestore@v0.1.1-0.20261108164227-4babad07420f
+go work init . ../pulse ../pulse-durable ../pulse-durable/sqlitestore
 ```
+
+After creating `go.work`, [activate the source workspace](installation.md#activate-workspace).
 
 The pure-Go driver `modernc.org/sqlite v1.60.1` embeds SQLite 3.53.4; no SQLite service installation is needed. Use a dedicated database, not one containing business tables: initialization strictly checks physical schema v3 and rejects old/unknown versions, modified DDL, or extra schema objects. It never automatically deletes, modifies, or migrates old data. Preserve old history with the old version/database; use a new directory/database file for the new version, rather than clearing or overwriting data to bypass rejection.
 
@@ -32,9 +34,9 @@ import (
     "log"
     "os"
 
-    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
     "github.com/Luo-root/pulse-durable/sqlitestore"
+    flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -50,46 +52,46 @@ func run(resume bool) (err error) {
     defer func() { err = errors.Join(err, store.Close()) }()
     runtime, err := durable.New(store, durable.NewCodecs())
     if err != nil { return err }
-    input := pulse.NewKey[int]("input")
-    prepared := pulse.NewKey[int]("prepared")
-    output := pulse.NewKey[int]("output")
-    graph, err := pulse.New("database-recovery", "Recover a persisted workflow")
+    input := flow.NewKey[int]("input")
+    prepared := flow.NewKey[int]("prepared")
+    output := flow.NewKey[int]("output")
+    graph, err := flow.New("database-recovery", "Recover a persisted workflow")
     if err != nil { return err }
-    if err = graph.DeclareInput(pulse.NewPort(input)); err != nil { return err }
-    if err = graph.DeclareOutput(pulse.NewPort(output)); err != nil { return err }
-    if err = graph.Add(pulse.NewNode("upstream", "Prepare input",
-        pulse.Requires(input), pulse.Provides(prepared),
-        func(rc *pulse.RunCtx) error {
-            value, err := pulse.Get(rc, input)
+    if err = graph.DeclareInput(flow.NewPort(input)); err != nil { return err }
+    if err = graph.DeclareOutput(flow.NewPort(output)); err != nil { return err }
+    if err = graph.Add(flow.NewNode("upstream", "Prepare input",
+        flow.Requires(input), flow.Provides(prepared),
+        func(rc *flow.RunCtx) error {
+            value, err := flow.Get(rc, input)
             if err != nil { return err }
             fmt.Println("enter upstream:", value)
-            return pulse.Set(rc, prepared, value)
+            return flow.Set(rc, prepared, value)
         })); err != nil { return err }
-    if err = graph.Add(pulse.NewNode("downstream", "Add one",
-        pulse.Requires(prepared), pulse.Provides(output),
-        func(rc *pulse.RunCtx) error {
-            value, err := pulse.Get(rc, prepared)
+    if err = graph.Add(flow.NewNode("downstream", "Add one",
+        flow.Requires(prepared), flow.Provides(output),
+        func(rc *flow.RunCtx) error {
+            value, err := flow.Get(rc, prepared)
             if err != nil { return err }
             fmt.Println("enter downstream:", value)
             if !resume {
                 fmt.Println("simulate process exit: 75")
                 os.Exit(75)
             }
-            return pulse.Set(rc, output, value+1)
+            return flow.Set(rc, output, value+1)
         })); err != nil { return err }
-    var inputs pulse.Inputs
-    if err = pulse.Seed(&inputs, input, 41); err != nil { return err }
+    var inputs flow.Inputs
+    if err = flow.Seed(&inputs, input, 41); err != nil { return err }
     options := durable.RunOptions{RunID: "database-demo-001", Version: "increment/1"}
-    var execution *pulse.Execution
+    var execution *flow.Execution
     if resume {
         execution, err = runtime.Resume(ctx, graph, inputs, options)
     } else {
         execution, err = runtime.Run(ctx, graph, inputs, options)
     }
     if err != nil { return err }
-    value, state, err := pulse.ReadOutput(execution, output)
+    value, state, err := flow.ReadOutput(execution, output)
     if err != nil { return err }
-    if state != pulse.SlotStateReady { return fmt.Errorf("unexpected output state: %s", state) }
+    if state != flow.SlotStateReady { return fmt.Errorf("unexpected output state: %s", state) }
     fmt.Println("result:", value, state)
     return nil
 }
@@ -100,7 +102,6 @@ func run(resume bool) (err error) {
 Use the same working directory for both processes so the relative path resolves to the same database:
 
 ```sh
-go mod tidy
 go run .
 # After the deliberate exit, execute separately:
 go run . -resume
@@ -123,7 +124,7 @@ enter downstream: 41
 result: 42 ready
 ```
 
-The downstream node can read `prepared` only after the upstream Apply confirms and publishes its output. Thus the upstream result is persistent at the exit point. Resume skips upstream and re-enters unconfirmed downstream. `pulse.ReadOutput` reads a declared outlet from the new Execution; it does not directly decode a database BLOB. Another `-resume` prints only the result; another Run without the flag returns `ErrConflict` because that RunID already exists. Assign a new RunID for new business, rather than deleting old records. Recovery needs the same graph, inputs, Version, and Codec contract.
+The downstream node can read `prepared` only after the upstream Apply confirms and publishes its output. Thus the upstream result is persistent at the exit point. Resume skips upstream and re-enters unconfirmed downstream. `flow.ReadOutput` reads a declared outlet from the new Execution; it does not directly decode a database BLOB. Another `-resume` prints only the result; another Run without the flag returns `ErrConflict` because that RunID already exists. Assign a new RunID for new business, rather than deleting old records. Recovery needs the same graph, inputs, Version, and Codec contract.
 
 ## 4. Paths, WAL, locks, and backups
 

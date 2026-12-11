@@ -71,14 +71,16 @@ MemoryStore 提供非耐久维护参考实现。FileStore 与独立 PostgreSQL �
 
 ## 3. 读取已有运行记录
 
-先按[恢复教程](recovery.md)运行两个进程，保留 `durable-recovery/checkpoints`。然后在它的同级目录创建检查工具模块：
+先按恢复教程运行两个进程，保留 `durable-recovery/checkpoints`。然后在同级目录创建检查工具模块，使用该教程的配对源码。 [恢复教程](recovery.md)
 
 ```sh
 mkdir durable-storage
 cd durable-storage
 go mod init example.com/durable-storage
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
+go work init . ../pulse ../pulse-durable
 ```
+
+创建后按安装页的步骤[激活源码工作区](installation.md#activate-workspace)。
 
 需要 Go 1.26 或更高版本。保存以下完整程序为 `main.go`：
 
@@ -130,7 +132,6 @@ func inspect(dir, runID string) (err error) {
 执行：
 
 ```sh
-go mod tidy
 go run . -dir ../durable-recovery/checkpoints -run-id recovery-demo-001
 ```
 

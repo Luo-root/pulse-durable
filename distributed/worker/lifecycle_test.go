@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestUnknownResolutionCannotFreeReservation(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	f.claimUnknown = true
 	f.resolveUnknown = true
 	cancel, _ := runWorker(t, w)
@@ -32,7 +32,7 @@ func TestUnknownResolutionCannotFreeReservation(t *testing.T) {
 	}
 }
 func TestFailedRuntimeOnlyUsesFailedFinish(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return errors.New("secret business error") })
+	w, f := fixture(t, func(*flow.RunCtx) error { return errors.New("secret business error") })
 	runWorker(t, w)
 	req := await(t, f.finish)
 	if req.Outcome != durable.OutcomeFailed {

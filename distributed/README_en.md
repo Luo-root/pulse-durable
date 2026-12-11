@@ -14,21 +14,18 @@ Work is distributed across RunIDs, not across nodes of a single graph. Successfu
 
 ## Use the source module
 
-Requires **Go 1.26+ and PostgreSQL 16+**. `distributed` is an independent module without a release tag yet. Use a source workspace rather than an unavailable `distributed/v0.2.0`:
+Use **Go 1.26+ and PostgreSQL 16+**. Create the example module alongside matching `pulse` and `pulse-durable` checkouts, then add both root modules and `distributed` to the same workspace.
 
 ```sh
-git clone https://github.com/Luo-root/pulse-durable.git
 mkdir distributed-demo
 cd distributed-demo
 go mod init example.com/distributed-demo
-go mod edit -go=1.26.0
-go mod edit -require=github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
-go mod edit -require=github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a
-go mod edit -require=github.com/Luo-root/pulse-durable/distributed@v0.0.0
-go work init . ../pulse-durable ../pulse-durable/distributed
+go work init . ../pulse ../pulse-durable ../pulse-durable/distributed
 ```
 
-`v0.0.0` is a placeholder for the workspace module. The source workspace uses the current Durable root and `distributed/` directories. With `GOWORK=off`, standalone builds use the pinned dependencies in `go.mod`. If you already use a workspace, add the two directories to your existing `go.work`. [go.mod](go.mod)
+After creating `go.work`, set `GOWORK` as shown in the “Activate the source workspace” section. [Installation guide](../site/en/guide/installation.md)
+
+With an existing workspace, add these directories with `go work use`. For a standalone build of `distributed`, set `GOWORK=off` to use the dependencies pinned in its `go.mod`. [go.mod](go.mod)
 
 You can use the earlier development commit below in a separate project with its original dependencies. The examples on this page use the source workspace above.
 
@@ -76,7 +73,6 @@ import (
     "os/signal"
     "time"
 
-    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
     d "github.com/Luo-root/pulse-durable/distributed"
     "github.com/Luo-root/pulse-durable/distributed/postgres"
@@ -88,17 +84,17 @@ type Document struct { Text string `json:"text"` }
 var id = d.Identity{Namespace: "documents", RunID: "document-001"}
 
 func assembly() (d.Assembly, error) {
-    g, err := pulse.New("document", "Copy a document")
+    g, err := flow.New("document", "Copy a document")
     if err != nil { return d.Assembly{}, err }
-    input := pulse.NewKey[Document]("input")
-    output := pulse.NewKey[Document]("output")
-    if err = g.DeclareInput(pulse.NewPort(input)); err != nil { return d.Assembly{}, err }
-    if err = g.DeclareOutput(pulse.NewPort(output)); err != nil { return d.Assembly{}, err }
-    if err = g.Add(pulse.NewNode("copy", "Copy", pulse.Requires(input), pulse.Provides(output),
-        func(rc *pulse.RunCtx) error {
-            v, err := pulse.Get(rc, input)
+    input := flow.NewKey[Document]("input")
+    output := flow.NewKey[Document]("output")
+    if err = g.DeclareInput(flow.NewPort(input)); err != nil { return d.Assembly{}, err }
+    if err = g.DeclareOutput(flow.NewPort(output)); err != nil { return d.Assembly{}, err }
+    if err = g.Add(flow.NewNode("copy", "Copy", flow.Requires(input), flow.Provides(output),
+        func(rc *flow.RunCtx) error {
+            v, err := flow.Get(rc, input)
             if err != nil { return err }
-            return pulse.Set(rc, output, v)
+            return flow.Set(rc, output, v)
         })); err != nil { return d.Assembly{}, err }
     keys := flow.NewRegistry()
     if err = flow.RegisterKey(keys, input); err != nil { return d.Assembly{}, err }
@@ -159,8 +155,8 @@ func run() error {
     case "submit":
         a, err := assembly()
         if err != nil { return err }
-        var in pulse.Inputs
-        if err = pulse.Seed(&in, pulse.NewKey[Document]("input"), Document{Text: "Hello"}); err != nil { return err }
+        var in flow.Inputs
+        if err = flow.Seed(&in, flow.NewKey[Document]("input"), Document{Text: "Hello"}); err != nil { return err }
         task, err := d.NewTask(ctx, id, "copy", "document/1", a.Graph, in, a.Codecs)
         if err != nil { return err }
         result, err := c.Submit(ctx, task)
@@ -190,7 +186,6 @@ func main() {
 ```
 
 ```sh
-go mod tidy
 go build -o demo .
 # Supply PULSE_ADMIN_DSN only to the migration process:
 ./demo migrate
@@ -214,7 +209,7 @@ Run `./demo query` in another terminal; the completed task should be `succeeded`
 
 Inputs must have a finite encoding: payloads are limited to 4 MiB, envelopes to 8 MiB, Codec manifests to 4096 entries, and checkpoints to 16 MiB. PostgreSQL measures its 16 MiB limit against the current complete `EncodeSnapshot` representation, including nil/empty containers, base64, JSON escaping, and revision digits. Each Apply counts only changed objects; the database independently derives sizes from the actual wire and its current object/container ledger, publishing the ledger, head, batch, guard, receipt, and event atomically. An oversized candidate returns `postgres.ErrSnapshotLimit` (also matching `durable.ErrLimitExceeded` via `errors.Is`) without publishing those changes. History compaction does not reset the current snapshot budget; the separate active-log limits remain 256 MiB and 100000 batches. Load verifies the ledger against the replayed snapshot and rejects inconsistencies without repair. Do not submit functions, channels, or process-local addresses.
 
-The PostgreSQL budget protocol is `snapshot_budget_version=2`, corresponding to snapshot envelope `2` / batch wire `2`. Every API/maintenance request requires this version, including requests from already connected older clients. Before connecting, `New` checks for root `ChangeBatch.SnapshotSizeDelta`; otherwise it returns `ErrSnapshotBudgetUnsupported`. That check alone does not prove an older root understands current encoding. go.mod now pins public development version `v0.1.1-0.20261108162459-ccc90d4b53c3`, which includes this round's root contract and is a downloadable development commit, not a tag. Independent module checks use `GOWORK=off`; joint source regression uses root and `distributed` in one workspace. The complete distributed development pin is `v0.0.0-20261108164227-4babad07420f`, not a release tag.
+The PostgreSQL budget protocol is `snapshot_budget_version=2`, corresponding to snapshot envelope `2` / batch wire `2`. Every API/maintenance request requires this version, including requests from already connected older clients. Before connecting, `New` checks for root `ChangeBatch.SnapshotSizeDelta`; otherwise it returns `ErrSnapshotBudgetUnsupported`. That check alone does not prove an older root understands current encoding. Use `GOWORK=off` to test the dependencies pinned in `go.mod` and the matching workspace above to test the source checkouts together. [go.mod](go.mod)
 
 ## Semantic history boundaries
 

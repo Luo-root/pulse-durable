@@ -1,6 +1,6 @@
 # Contributing to Pulse Durable
 
-Pulse Durable provides checkpoint storage and recovery for Pulse workflows. Documentation targets the v0.1.0 API baseline (Go 1.26+, Pulse v0.5.0). This is release preparation, not a claim of publication: check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for tag status. Versioned installation commands are unavailable before the corresponding tags are published. Contributions are welcome.
+Pulse Durable provides checkpoint storage and recovery for Pulse workflows. Current examples use the matching Pulse and Durable source checkouts and require Go 1.26 or later. Each release's examples are available at its tag. [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)
 
 English and Chinese sections are equivalent. If they disagree, the English text is the reference. Participation follows the [Code of Conduct](CODE_OF_CONDUCT.md); contributions are made under the repository's [MIT License](LICENSE).
 
@@ -107,7 +107,7 @@ For new behavior, add a focused regression that demonstrates the observable cont
 
 ### Documentation
 
-Update `README.md` and `README_en.md` together. Guides live in `site/guide/` and `site/en/guide/`; references live in `site/reference/` and `site/en/reference/`. Keep paired pages consistent. Current tutorials target v0.1.0, Go 1.26+ and Pulse v0.5.0; distinguish the target API baseline from published tags and keep historical measurement versions unchanged. Development pins belong only in the installation alternative.
+Update `README.md` and `README_en.md` together. Guides live in `site/guide/` and `site/en/guide/`. References live in `site/reference/` and `site/en/reference/`. Keep paired pages consistent, run current examples against the source they document, and retain the original version of each historical measurement. Put development pins in the installation guide.
 
 For documentation or site changes, with Node.js 22 and npm available:
 
@@ -131,7 +131,9 @@ The maintainer decides merging and releases. Passing CI does not by itself autho
 
 ## 中文
 
-Pulse Durable 为 Pulse 工作流提供检查点存储与恢复。文档以 v0.1.0 为目标 API 基线（Go 1.26+、Pulse v0.5.0）。这是发版准备，不代表已发布；tag 状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准，相应 tag 发布前版本安装命令尚不可用。参与项目须遵守[行为准则](CODE_OF_CONDUCT.md)，贡献采用仓库的 [MIT 许可](LICENSE)。
+Pulse Durable 为 Pulse 工作流提供检查点存储与恢复。当前示例使用配对的 Pulse 与 Durable 源码，需要 Go 1.26 或更高版本。各发布版本的示例随标签保存。 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)
+
+参与项目须遵守[行为准则](CODE_OF_CONDUCT.md)，贡献采用仓库的 [MIT 许可](LICENSE)。
 
 ### 开工之前
 
@@ -228,7 +230,7 @@ CI 在 **Linux 和 Windows** 上执行 build、vet、格式与 race 测试，包
 
 ### 文档
 
-`README.md` 与 `README_en.md` 同步维护。指南位于 `site/guide/` 与 `site/en/guide/`，参考位于 `site/reference/` 与 `site/en/reference/`。双语事实和示例对应。现行教程以 v0.1.0、Go 1.26+、Pulse v0.5.0 为目标，区分目标 API 基线与已发布 tag，历史测量版本保持不动。开发 pin 只放安装页备选。
+`README.md` 与 `README_en.md` 同步维护。指南位于 `site/guide/` 与 `site/en/guide/`，参考位于 `site/reference/` 与 `site/en/reference/`。双语事实和示例对应。用示例对应的源码验证现行教程，历史测量保留原版本信息。开发依赖版本记录在安装页。
 
 修改文档或站点时，准备 Node.js 22 与 npm，执行：
 

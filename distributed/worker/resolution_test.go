@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Luo-root/pulse"
 	d "github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // orderedClaim 模拟每个 ID 的永久串行化契约，而非 SQL。
@@ -82,7 +82,7 @@ func TestDelayedClaimResolveOrdering(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			var calls atomic.Int32
-			w, f := fixture(t, func(*pulse.RunCtx) error { calls.Add(1); return nil })
+			w, f := fixture(t, func(*flow.RunCtx) error { calls.Add(1); return nil })
 			model := &orderedClaim{fake: f, lateReady: make(chan struct{}), lateCommit: make(chan struct{}), lateDone: make(chan struct{}), resolveEntered: make(chan struct{}, 1), resolveProceed: make(chan struct{})}
 			w.cfg.Coordinator = model
 			runWorker(t, w)
@@ -122,7 +122,7 @@ func TestDelayedClaimResolveOrdering(t *testing.T) {
 	}
 }
 func TestUnknownThenClosedRecoversCapacityWithoutOverclaim(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { t.Error("closed lease executed"); return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { t.Error("closed lease executed"); return nil })
 	f.claimUnknown = true
 	f.resolveUnknown = true
 	runWorker(t, w)
