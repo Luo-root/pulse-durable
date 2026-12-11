@@ -4,16 +4,18 @@
 
 本模块的 `go.mod` 固定独立构建使用的 Pulse 和 Durable 依赖。验证当前源码时，按[安装](installation.md)使用包含根模块和后端的工作区。
 
-## 1. 安装独立模块
+## 1. 准备示例工作区
 
-在新目录初始化模块。以下命令使用先前验证的开发版本。试用当前源码时，使用安装页的工作区。
+在配对的 `pulse` 和 `pulse-durable` 源码旁创建示例模块，将 SQLite 子模块加入工作区。 [安装](installation.md)
 
 ```sh
 mkdir durable-sqlite
 cd durable-sqlite
 go mod init example.com/durable-sqlite
-go get github.com/Luo-root/pulse-durable/sqlitestore@v0.1.1-0.20261108164227-4babad07420f
+go work init . ../pulse ../pulse-durable ../pulse-durable/sqlitestore
 ```
+
+创建后按安装页的步骤[激活源码工作区](installation.md#activate-workspace)。
 
 SQLite 驱动为纯 Go `modernc.org/sqlite v1.60.1`，内嵌 SQLite 3.53.4，不需要单独安装 SQLite 服务。不要把本例数据库与业务表混用：初始化会严格检查专用物理 schema v3，拒绝旧版、未知版本、修改的 DDL 或额外 schema 对象；不自动删除、修改或迁移旧数据。需保留旧历史时继续用旧版及旧库，新版另用新目录/新数据库文件，不通过清库或覆盖绕过拒绝。
 
@@ -32,9 +34,9 @@ import (
     "log"
     "os"
 
-    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
     "github.com/Luo-root/pulse-durable/sqlitestore"
+    flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -50,46 +52,46 @@ func run(resume bool) (err error) {
     defer func() { err = errors.Join(err, store.Close()) }()
     runtime, err := durable.New(store, durable.NewCodecs())
     if err != nil { return err }
-    input := pulse.NewKey[int]("input")
-    prepared := pulse.NewKey[int]("prepared")
-    output := pulse.NewKey[int]("output")
-    graph, err := pulse.New("database-recovery", "Recover a persisted workflow")
+    input := flow.NewKey[int]("input")
+    prepared := flow.NewKey[int]("prepared")
+    output := flow.NewKey[int]("output")
+    graph, err := flow.New("database-recovery", "Recover a persisted workflow")
     if err != nil { return err }
-    if err = graph.DeclareInput(pulse.NewPort(input)); err != nil { return err }
-    if err = graph.DeclareOutput(pulse.NewPort(output)); err != nil { return err }
-    if err = graph.Add(pulse.NewNode("upstream", "Prepare input",
-        pulse.Requires(input), pulse.Provides(prepared),
-        func(rc *pulse.RunCtx) error {
-            value, err := pulse.Get(rc, input)
+    if err = graph.DeclareInput(flow.NewPort(input)); err != nil { return err }
+    if err = graph.DeclareOutput(flow.NewPort(output)); err != nil { return err }
+    if err = graph.Add(flow.NewNode("upstream", "Prepare input",
+        flow.Requires(input), flow.Provides(prepared),
+        func(rc *flow.RunCtx) error {
+            value, err := flow.Get(rc, input)
             if err != nil { return err }
             fmt.Println("enter upstream:", value)
-            return pulse.Set(rc, prepared, value)
+            return flow.Set(rc, prepared, value)
         })); err != nil { return err }
-    if err = graph.Add(pulse.NewNode("downstream", "Add one",
-        pulse.Requires(prepared), pulse.Provides(output),
-        func(rc *pulse.RunCtx) error {
-            value, err := pulse.Get(rc, prepared)
+    if err = graph.Add(flow.NewNode("downstream", "Add one",
+        flow.Requires(prepared), flow.Provides(output),
+        func(rc *flow.RunCtx) error {
+            value, err := flow.Get(rc, prepared)
             if err != nil { return err }
             fmt.Println("enter downstream:", value)
             if !resume {
                 fmt.Println("simulate process exit: 75")
                 os.Exit(75)
             }
-            return pulse.Set(rc, output, value+1)
+            return flow.Set(rc, output, value+1)
         })); err != nil { return err }
-    var inputs pulse.Inputs
-    if err = pulse.Seed(&inputs, input, 41); err != nil { return err }
+    var inputs flow.Inputs
+    if err = flow.Seed(&inputs, input, 41); err != nil { return err }
     options := durable.RunOptions{RunID: "database-demo-001", Version: "increment/1"}
-    var execution *pulse.Execution
+    var execution *flow.Execution
     if resume {
         execution, err = runtime.Resume(ctx, graph, inputs, options)
     } else {
         execution, err = runtime.Run(ctx, graph, inputs, options)
     }
     if err != nil { return err }
-    value, state, err := pulse.ReadOutput(execution, output)
+    value, state, err := flow.ReadOutput(execution, output)
     if err != nil { return err }
-    if state != pulse.SlotStateReady { return fmt.Errorf("unexpected output state: %s", state) }
+    if state != flow.SlotStateReady { return fmt.Errorf("unexpected output state: %s", state) }
     fmt.Println("result:", value, state)
     return nil
 }
@@ -100,7 +102,6 @@ func run(resume bool) (err error) {
 两个进程必须从同一工作目录运行，使相对路径指向同一数据库：
 
 ```sh
-go mod tidy
 go run .
 # 上一个命令故意退出后，单独执行：
 go run . -resume
@@ -123,7 +124,7 @@ enter downstream: 41
 result: 42 ready
 ```
 
-下游只能在上游 Apply 确认、输出发布后读到 `prepared`，因此退出时上游已经持久保存。恢复跳过上游，重新进入未确认的下游；`pulse.ReadOutput` 从新的 Execution 读取已声明出口，不是直接解码数据库 BLOB。再次 `-resume` 只输出结果；再次无 flag 调用 Run 会因同 RunID 已存在返回 `ErrConflict`。新业务应分配新 RunID，不删除旧记录绕过冲突。恢复须保留相同图、输入、Version 和 Codec 契约。
+下游只能在上游 Apply 确认、输出发布后读到 `prepared`，因此退出时上游已经持久保存。恢复跳过上游，重新进入未确认的下游；`flow.ReadOutput` 从新的 Execution 读取已声明出口，不是直接解码数据库 BLOB。再次 `-resume` 只输出结果；再次无 flag 调用 Run 会因同 RunID 已存在返回 `ErrConflict`。新业务应分配新 RunID，不删除旧记录绕过冲突。恢复须保留相同图、输入、Version 和 Codec 契约。
 
 ## 4. 路径、WAL、锁与备份
 

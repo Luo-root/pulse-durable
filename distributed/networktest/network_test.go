@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
 	"github.com/Luo-root/pulse-durable/distributed/internal/faultproxy"
 	"github.com/Luo-root/pulse-durable/distributed/postgres"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -146,14 +146,14 @@ func setup(t *testing.T) *fixture {
 
 func (f *fixture) task(t *testing.T) d.Task {
 	t.Helper()
-	g, err := pulse.New("network-contract", "no external side effects")
+	g, err := flow.New("network-contract", "no external side effects")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = g.Add(pulse.NewNode("one", "one", nil, nil, func(*pulse.RunCtx) error { return nil })); err != nil {
+	if err = g.Add(flow.NewNode("one", "one", nil, nil, func(*flow.RunCtx) error { return nil })); err != nil {
 		t.Fatal(err)
 	}
-	task, err := d.NewTask(f.ctx, d.Identity{Namespace: f.ns, RunID: opaqueID(t)}, "network", "v1", g, pulse.Inputs{}, durable.NewCodecs())
+	task, err := d.NewTask(f.ctx, d.Identity{Namespace: f.ns, RunID: opaqueID(t)}, "network", "v1", g, flow.Inputs{}, durable.NewCodecs())
 	if err != nil {
 		t.Fatal("task preparation failed")
 	}

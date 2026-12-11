@@ -25,7 +25,7 @@ Pulse Durable 为 [Pulse](https://github.com/Luo-root/pulse) 工作流提供检�
 
 本文描述当前**尚未发布的源码 checkout**，需要 **Go 1.26 或更高版本**，根模块的 Pulse 依赖见 `go.mod`。当前示例按[贡献指南](CONTRIBUTING.md)使用源码工作区验证。
 
-在应用模块中按安装指南引入配对的 Durable 和 Pulse 依赖。SQLite、PostgreSQL 和 Distributed 各有独立的 Go 模块与依赖。 [安装指南](site/guide/installation.md) · [贡献指南](CONTRIBUTING.md)
+在应用模块的工作区中加入配对的 Pulse 和 Durable 源码。使用 SQLite、PostgreSQL 或 Distributed 时，加入对应的 Go 子模块。安装已发布版本时，参照对应标签的文档。 [安装指南](site/guide/installation.md) · [贡献指南](CONTRIBUTING.md) · [v0.1.0 文档](https://github.com/Luo-root/pulse-durable/blob/v0.1.0/README.md)
 
 ## 最小示例
 
@@ -39,8 +39,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -54,31 +54,31 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := pulse.NewKey[int]("input")
-	output := pulse.NewKey[int]("output")
-	graph, err := pulse.New("quickstart", "Add one")
+	input := flow.NewKey[int]("input")
+	output := flow.NewKey[int]("output")
+	graph, err := flow.New("quickstart", "Add one")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(pulse.NewNode("add", "Add one",
-		pulse.Requires(input), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := graph.Add(flow.NewNode("add", "Add one",
+		flow.Requires(input), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, output, value+1)
+			return flow.Set(rc, output, value+1)
 		})); err != nil {
 		return err
 	}
-	var inputs pulse.Inputs
-	if err := pulse.Seed(&inputs, input, 41); err != nil {
+	var inputs flow.Inputs
+	if err := flow.Seed(&inputs, input, 41); err != nil {
 		return err
 	}
 	execution, err := runtime.Run(context.Background(), graph, inputs,
@@ -86,11 +86,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	if err != nil {
 		return err
 	}
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		return fmt.Errorf("unexpected output state: %s", state)
 	}
 	fmt.Println("result:", value, state)
@@ -98,7 +98,7 @@ func run() error {
 }
 ```
 
-在已安装依赖的模块中执行：
+在包含配对源码的示例工作区内执行：
 
 ```sh
 go run .
@@ -139,7 +139,7 @@ result: 42 ready
 - 未确认节点的外部副作用可能重复。业务应使用幂等键、事务、去重或 outbox。Durable 不承诺 exactly-once 或 deterministic replay；宿主可按[组合指南](site/guide/composition.md)登记业务等待并 Cancel/Resume，库不内置唤醒服务。不支持 channel、函数或 `unsafe.Pointer` 值。
 - 领域记录不携带格式版本，业务 `Version` 保留。可选 HistorySummaries/CommitIndex/Provenance 全 nil 是普通记录，任一出现须闭合；摘要与来源不是权限凭证。当前边界为 wire `2`、snapshot envelope `2`、Task 顶层 protocol `2` / payload_format `1`；旧字节明确拒绝并保留，不自动迁移、重签或重编码。Codec 编码消息元素、游标和显式状态，不编码流端点；普通值中嵌套 channel 的拒绝不变。
 - 根包 `BuildHistoryCompressionBatch` 已实现权威记录重规划、完整精确 CAS 删除、同批 AppliedRevision/CommitIndex 与恢复闭包。`PlanHistoryCompression` 仍只读且 `Executable=false`；首次权威证据物化、distributed 语义压缩/floor/永久 receipt 与指定位置派生回放尚未完成。物理 compact、GC、retention、语义压缩和 Replay 各自独立，见[存储](site/guide/storage.md)。
-- `RunOptions.BeforeStart` 在 Start 前供宿主登记 `pulse.SubscribeStream` 并启动读取任务；Run/Resume 仍阻塞 Wait 并持有 Session，读取任务须确认消息或显式停止。
+- `RunOptions.BeforeStart` 在 Start 前供宿主用 `core/flow` 的 `SubscribeStream` 登记订阅并启动读取任务。Run/Resume 在 Wait 期间持有 Session，读取任务须确认消息或显式停止。
 - 检查点包含编码后的业务输出，并非加密容器。存储访问控制、备份与数据保留由宿主管理。
 
 ## 验证仓库

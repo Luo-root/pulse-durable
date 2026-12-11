@@ -4,16 +4,18 @@ This tutorial uses two real processes. The first completes an upstream node and 
 
 ## 1. Prepare a separate module
 
-You need Go 1.26 or later and a writable local directory. Run both processes from the same working directory so that `./checkpoints` identifies the same storage.
+Use Go 1.26 or later and create a writable example directory alongside matching `pulse` and `pulse-durable` checkouts. Run both processes from the same working directory so that `./checkpoints` identifies the same storage. [Installation](installation.md)
 
 ```sh
 mkdir durable-recovery
 cd durable-recovery
 go mod init example.com/durable-recovery
-go get github.com/Luo-root/pulse-durable@v0.1.0
+go work init . ../pulse ../pulse-durable
 ```
 
-This page targets the v0.1.0 API and Pulse v0.5.0. Check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for publication status: installation is unavailable before tag publication. Use a new module directory where this example has not run before; if checkpoints exist, read “Repeat runs and new work” first.
+After creating `go.work`, [activate the source workspace](installation.md#activate-workspace).
+
+Use a new module directory where this example has not run before. If checkpoints exist, read “Repeat runs and new work” first.
 
 ## 2. Create main.go
 
@@ -29,9 +31,9 @@ import (
 	"log"
 	"os"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -54,35 +56,35 @@ func execute(mode string) error {
 	if err != nil {
 		return err
 	}
-	input := pulse.NewKey[int]("input")
-	prepared := pulse.NewKey[int]("prepared")
-	output := pulse.NewKey[int]("output")
-	graph, err := pulse.New("process-recovery", "Recover after process exit")
+	input := flow.NewKey[int]("input")
+	prepared := flow.NewKey[int]("prepared")
+	output := flow.NewKey[int]("output")
+	graph, err := flow.New("process-recovery", "Recover after process exit")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(pulse.NewNode("upstream", "Prepare input",
-		pulse.Requires(input), pulse.Provides(prepared),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := graph.Add(flow.NewNode("upstream", "Prepare input",
+		flow.Requires(input), flow.Provides(prepared),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
 			fmt.Println("enter upstream:", value)
-			return pulse.Set(rc, prepared, value)
+			return flow.Set(rc, prepared, value)
 		})); err != nil {
 		return err
 	}
-	if err := graph.Add(pulse.NewNode("downstream", "Add one",
-		pulse.Requires(prepared), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, prepared)
+	if err := graph.Add(flow.NewNode("downstream", "Add one",
+		flow.Requires(prepared), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, prepared)
 			if err != nil {
 				return err
 			}
@@ -91,16 +93,16 @@ func execute(mode string) error {
 				fmt.Println("simulate process exit: 75")
 				os.Exit(75)
 			}
-			return pulse.Set(rc, output, value+1)
+			return flow.Set(rc, output, value+1)
 		})); err != nil {
 		return err
 	}
-	var inputs pulse.Inputs
-	if err := pulse.Seed(&inputs, input, 41); err != nil {
+	var inputs flow.Inputs
+	if err := flow.Seed(&inputs, input, 41); err != nil {
 		return err
 	}
 	options := durable.RunOptions{RunID: "recovery-demo-001", Version: "recovery/1"}
-	var execution *pulse.Execution
+	var execution *flow.Execution
 	if mode == "run" {
 		execution, err = runtime.Run(context.Background(), graph, inputs, options)
 	} else {
@@ -109,11 +111,11 @@ func execute(mode string) error {
 	if err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	if err != nil {
 		return err
 	}
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		return fmt.Errorf("unexpected output state: %s", state)
 	}
 	fmt.Println("result:", value, state)
@@ -128,7 +130,6 @@ The downstream node calls `os.Exit(75)` only after reading `prepared`. Durable p
 From the module directory, run:
 
 ```sh
-go mod tidy
 go run . -mode=run
 ```
 

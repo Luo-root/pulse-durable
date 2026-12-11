@@ -71,14 +71,16 @@ The current `.head` manifest and batch routing header use physical format `3`; m
 
 ## 3. Read an existing record
 
-Run both processes from the [recovery tutorial](recovery.md) and keep `durable-recovery/checkpoints`. In a sibling directory, create an inspection module:
+Run both processes from the recovery tutorial and keep `durable-recovery/checkpoints`. Create an inspection module in a sibling directory and use the same matching source checkouts. [Recovery tutorial](recovery.md)
 
 ```sh
 mkdir durable-storage
 cd durable-storage
 go mod init example.com/durable-storage
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
+go work init . ../pulse ../pulse-durable
 ```
+
+After creating `go.work`, [activate the source workspace](installation.md#activate-workspace).
 
 Requires Go 1.26 or later. Save this complete program as `main.go`:
 
@@ -130,7 +132,6 @@ func inspect(dir, runID string) (err error) {
 Run:
 
 ```sh
-go mod tidy
 go run . -dir ../durable-recovery/checkpoints -run-id recovery-demo-001
 ```
 

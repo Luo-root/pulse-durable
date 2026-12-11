@@ -19,13 +19,16 @@
 
 ## 1. 创建示例模块
 
-需要 Go 1.26 或更高版本，并使用可写的本机目录。初始化模块后，按[安装页](installation.md)引入配对的 Durable 和 Pulse 依赖。
+使用 Go 1.26 或更高版本，在配对的 `pulse` 和 `pulse-durable` 源码旁创建可写的示例目录。 [安装](installation.md)
 
 ```sh
 mkdir durable-subgraphs
 cd durable-subgraphs
 go mod init example.com/durable-subgraphs
+go work init . ../pulse ../pulse-durable
 ```
+
+创建后按安装页的步骤[激活源码工作区](installation.md#activate-workspace)。
 
 下面使用固定 RunID 和 `./checkpoints`。首次执行应使用没有本例记录的新目录；再次开始新的演示应分配新 RunID，不能自动删除旧记录。
 
@@ -43,10 +46,10 @@ import (
 	"log"
 	"sync/atomic"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
 	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -64,40 +67,40 @@ func newRuntime() (*durable.Runtime, error) {
 }
 
 func buildGraph(interrupt context.CancelFunc, calls *[2]atomic.Int32) (
-	graph *pulse.Graph, inputs pulse.Inputs, output pulse.Key[int], err error,
+	graph *flow.Graph, inputs flow.Inputs, output flow.Key[int], err error,
 ) {
-	input := pulse.NewKey[int]("input")
-	output = pulse.NewKey[int]("output")
-	source := pulse.NewKey[int]("source")
-	prepared := pulse.NewKey[int]("prepared")
-	result := pulse.NewKey[int]("result")
-	child, err := pulse.New("child", "Prepare and finish")
+	input := flow.NewKey[int]("input")
+	output = flow.NewKey[int]("output")
+	source := flow.NewKey[int]("source")
+	prepared := flow.NewKey[int]("prepared")
+	result := flow.NewKey[int]("result")
+	child, err := flow.New("child", "Prepare and finish")
 	if err != nil {
 		return
 	}
-	if err = child.DeclareInput(pulse.NewPort(source)); err != nil {
+	if err = child.DeclareInput(flow.NewPort(source)); err != nil {
 		return
 	}
-	if err = child.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err = child.DeclareOutput(flow.NewPort(result)); err != nil {
 		return
 	}
-	if err = child.Add(pulse.NewNode("prepare", "Prepare",
-		pulse.Requires(source), pulse.Provides(prepared),
-		func(rc *pulse.RunCtx) error {
+	if err = child.Add(flow.NewNode("prepare", "Prepare",
+		flow.Requires(source), flow.Provides(prepared),
+		func(rc *flow.RunCtx) error {
 			calls[0].Add(1)
-			value, err := pulse.Get(rc, source)
+			value, err := flow.Get(rc, source)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, prepared, value)
+			return flow.Set(rc, prepared, value)
 		})); err != nil {
 		return
 	}
-	if err = child.Add(pulse.NewNode("finish", "Finish",
-		pulse.Requires(prepared), pulse.Provides(result),
-		func(rc *pulse.RunCtx) error {
+	if err = child.Add(flow.NewNode("finish", "Finish",
+		flow.Requires(prepared), flow.Provides(result),
+		func(rc *flow.RunCtx) error {
 			calls[1].Add(1)
-			value, err := pulse.Get(rc, prepared)
+			value, err := flow.Get(rc, prepared)
 			if err != nil {
 				return err
 			}
@@ -105,27 +108,27 @@ func buildGraph(interrupt context.CancelFunc, calls *[2]atomic.Int32) (
 				interrupt()
 				return rc.Context().Err()
 			}
-			return pulse.Set(rc, result, value+1)
+			return flow.Set(rc, result, value+1)
 		})); err != nil {
 		return
 	}
-	graph, err = pulse.New("parent", "Mount a child graph")
+	graph, err = flow.New("parent", "Mount a child graph")
 	if err != nil {
 		return
 	}
-	if err = graph.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err = graph.DeclareInput(flow.NewPort(input)); err != nil {
 		return
 	}
-	if err = graph.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err = graph.DeclareOutput(flow.NewPort(output)); err != nil {
 		return
 	}
-	if err = pulse.Sub(graph, "process", "Process input", []pulse.SubBind{
-		pulse.In(input, source),
-		pulse.Out(result, output),
-	}, child, pulse.Retry(3, 0)); err != nil {
+	if err = flow.Sub(graph, "process", "Process input", []flow.SubBind{
+		flow.In(input, source),
+		flow.Out(result, output),
+	}, child, flow.Retry(3, 0)); err != nil {
 		return
 	}
-	err = pulse.Seed(&inputs, input, 41)
+	err = flow.Seed(&inputs, input, 41)
 	return
 }
 
@@ -164,11 +167,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	if err != nil {
 		return err
 	}
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		return fmt.Errorf("unexpected output state: %s", state)
 	}
 	fmt.Printf("Resume body calls: prepare=%d finish=%d\n",
@@ -178,12 +181,11 @@ func run() error {
 }
 ```
 
-`pulse.In` 将父图输入绑定到子图输入，`pulse.Out` 将子图出口绑定到父图出口。`Retry(3, 0)` 安装在父挂载节点上，最多进行三次尝试，不是首次加三次重试。
+`flow.In` 将父图输入绑定到子图输入，`flow.Out` 将子图出口绑定到父图出口。`flow.Retry(3, 0)` 安装在父挂载节点上，最多进行三次尝试，不是首次加三次重试。
 
 ## 3. 执行并检查结果
 
 ```sh
-go mod tidy
 go run .
 ```
 

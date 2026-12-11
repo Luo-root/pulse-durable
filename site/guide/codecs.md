@@ -1,7 +1,5 @@
 # 值编码
 
-本页以目标 Durable v0.1.0 为 API 基线，需要 Go 1.26+、Pulse v0.5.0。发布状态以 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) 为准；tag 发布前安装命令尚不可用，备选见[安装](installation.md)。
-
 本页适用于在检查点中保存业务结构体、命名类型或需要特殊编码的值。Durable 按真实 Go 类型查找 Codec：类型看起来相似，或底层类型相同，不代表它们使用同一个注册项。
 
 ## 1. 确定哪些类型需要注册
@@ -22,14 +20,16 @@
 
 ## 2. 运行一个业务结构体示例
 
-需要 Go 1.26 或更高版本。创建新模块：
+使用 Go 1.26 或更高版本，在配对的 `pulse` 和 `pulse-durable` 源码旁创建示例模块。 [安装](installation.md)
 
 ```sh
 mkdir durable-codecs
 cd durable-codecs
 go mod init example.com/durable-codecs
-go get github.com/Luo-root/pulse-durable@v0.1.0
+go work init . ../pulse ../pulse-durable
 ```
+
+创建后按安装页的步骤[激活源码工作区](installation.md#activate-workspace)。
 
 将以下完整程序保存为 `main.go`。它注册 `Document`，运行一次，再从同一进程内的存储恢复并读取结构体出口。
 
@@ -41,8 +41,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 type Document struct {
@@ -65,34 +65,34 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := pulse.NewKey[Document]("document")
-	output := pulse.NewKey[Document]("summary")
-	graph, err := pulse.New("document-codecs", "Persist a document")
+	input := flow.NewKey[Document]("document")
+	output := flow.NewKey[Document]("summary")
+	graph, err := flow.New("document-codecs", "Persist a document")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(pulse.NewNode("summarize", "Summarize",
-		pulse.Requires(input), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := graph.Add(flow.NewNode("summarize", "Summarize",
+		flow.Requires(input), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
 			fmt.Println("enter summarize")
-			return pulse.Set(rc, output, Document{
+			return flow.Set(rc, output, Document{
 				ID: value.ID, Text: "summary(" + value.Text + ")",
 			})
 		})); err != nil {
 		return err
 	}
-	var inputs pulse.Inputs
-	if err := pulse.Seed(&inputs, input, Document{ID: "doc-001", Text: "Hello"}); err != nil {
+	var inputs flow.Inputs
+	if err := flow.Seed(&inputs, input, Document{ID: "doc-001", Text: "Hello"}); err != nil {
 		return err
 	}
 	options := durable.RunOptions{RunID: "document-codecs-001", Version: "document/1"}
@@ -103,11 +103,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	if err != nil {
 		return err
 	}
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		return fmt.Errorf("unexpected output state: %s", state)
 	}
 	fmt.Println("result:", value.ID, value.Text, state)
@@ -118,7 +118,6 @@ func run() error {
 执行：
 
 ```sh
-go mod tidy
 go run .
 ```
 

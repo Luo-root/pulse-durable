@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/internal/runlock"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 var ctx = context.Background()
@@ -80,11 +80,11 @@ func (s *captureSession) Apply(c context.Context, b durable.ChangeBatch) (durabl
 // 测试变更由真实 Runtime 产生，而非捏造的线格式或 Save 桥。
 func runtimeBatches(t *testing.T, id string) (durable.RunRecord, []durable.ChangeBatch) {
 	t.Helper()
-	g, e := pulse.New("capture", "")
+	g, e := flow.New("capture", "")
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = g.Add(pulse.NewNode("node", "", nil, nil, func(*pulse.RunCtx) error { return nil })); e != nil {
+	if e = g.Add(flow.NewNode("node", "", nil, nil, func(*flow.RunCtx) error { return nil })); e != nil {
 		t.Fatal(e)
 	}
 	c := &captureStore{Store: durable.NewMemoryStore()}
@@ -92,7 +92,7 @@ func runtimeBatches(t *testing.T, id string) (durable.RunRecord, []durable.Chang
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = rt.Run(ctx, g, pulse.Inputs{}, durable.RunOptions{RunID: id, Version: "v1"}); e != nil {
+	if _, e = rt.Run(ctx, g, flow.Inputs{}, durable.RunOptions{RunID: id, Version: "v1"}); e != nil {
 		t.Fatal(e)
 	}
 	if len(c.batches) < 2 {

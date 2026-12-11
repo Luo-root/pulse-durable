@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 使用完整受管消息执行路径；每轮保留全部已确认消息历史。
@@ -23,7 +23,7 @@ func BenchmarkMessageIndexRuntimeManaged(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				if _, err := r.Run(context.Background(), g, pulse.Inputs{}, RunOptions{RunID: "message-index-bench", Version: "1"}); err != nil {
+				if _, err := r.Run(context.Background(), g, flow.Inputs{}, RunOptions{RunID: "message-index-bench", Version: "1"}); err != nil {
 					b.Fatal(err)
 				}
 				if total != n*(n+1)/2 || len(o.record.Messages) != n {

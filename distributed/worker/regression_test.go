@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 定时器绝不自行推进。每个信号恰好允许一次新轮询；
 // 在创建定时器时检查待处理唤醒，可确定性检测旧的同步信号，
 // 无须休眠或吞吐量、时序阈值。
 func TestEmptyClaimHonorsPollTimer(t *testing.T) {
-	w, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	f.claims = 1 // 模拟实现在后续每个 Claim 中返回空结果
 	type poll struct {
 		count    int
@@ -55,7 +55,7 @@ func TestEmptyClaimHonorsPollTimer(t *testing.T) {
 	cancel()
 }
 func TestZeroSlotReleaseDoesNotWakePoller(t *testing.T) {
-	w, _ := fixture(t, func(*pulse.RunCtx) error { return nil })
+	w, _ := fixture(t, func(*flow.RunCtx) error { return nil })
 	w.releaseSlots(0)
 	if len(w.changed) != 0 {
 		t.Fatal("zero slot release signaled")
@@ -93,7 +93,7 @@ func TestSavePanicSealsSession(t *testing.T) {
 		value any
 	}{{"commit_then_panic", untrustedPanic{}}, {"panic_nil", nil}} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, f := fixture(t, func(*pulse.RunCtx) error { return nil })
+			_, f := fixture(t, func(*flow.RunCtx) error { return nil })
 			backend := &commitPanic{fake: f, value: tc.value}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -123,7 +123,7 @@ func TestSavePanicNeverFinishesOrReleases(t *testing.T) {
 	}{{"commit_then_panic", untrustedPanic{}}, {"panic_nil", nil}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
-			w, f := fixture(t, func(*pulse.RunCtx) error { calls.Add(1); return nil })
+			w, f := fixture(t, func(*flow.RunCtx) error { calls.Add(1); return nil })
 			backend := &commitPanic{fake: f, value: tc.value}
 			w.cfg.Coordinator = backend
 			n, _ := w.reserve()

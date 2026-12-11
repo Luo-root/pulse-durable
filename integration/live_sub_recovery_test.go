@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestLiveSubRecoveryAcrossProcessExit(t *testing.T) {
@@ -66,58 +66,58 @@ func TestLiveSubRecoveryProcessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := pulse.New("live-feedback", "入口未到达时独立子图成果仍可恢复")
+	g, err := flow.New("live-feedback", "入口未到达时独立子图成果仍可恢复")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := pulse.New("independent-child", "不使用绑定入口")
+	child, err := flow.New("independent-child", "不使用绑定入口")
 	if err != nil {
 		t.Fatal(err)
 	}
-	feedback, result := pulse.NewKey[int]("feedback"), pulse.NewKey[int]("result")
-	inlet, answer := pulse.NewKey[int]("unused-inlet"), pulse.NewKey[int]("answer")
-	if err := child.DeclareInput(pulse.NewPort(inlet)); err != nil {
+	feedback, result := flow.NewKey[int]("feedback"), flow.NewKey[int]("result")
+	inlet, answer := flow.NewKey[int]("unused-inlet"), flow.NewKey[int]("answer")
+	if err := child.DeclareInput(flow.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(pulse.NewPort(answer)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(answer)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.Add(pulse.NewNode("independent", "独立成果", nil, pulse.Provides(answer), func(rc *pulse.RunCtx) error {
+	if err := child.Add(flow.NewNode("independent", "独立成果", nil, flow.Provides(answer), func(rc *flow.RunCtx) error {
 		logCall(dir, "independent-child")
-		return pulse.Set(rc, answer, 42)
+		return flow.Set(rc, answer, 42)
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Sub(g, "mount", "不等待无人使用的入口", []pulse.SubBind{pulse.In(feedback, inlet), pulse.Out(answer, result)}, child); err != nil {
+	if err := flow.Sub(g, "mount", "不等待无人使用的入口", []flow.SubBind{flow.In(feedback, inlet), flow.Out(answer, result)}, child); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("feedback", "子图完成后才提供入口", pulse.Requires(result), pulse.Provides(feedback), func(rc *pulse.RunCtx) error {
-		value, err := pulse.Get(rc, result)
+	if err := g.Add(flow.NewNode("feedback", "子图完成后才提供入口", flow.Requires(result), flow.Provides(feedback), func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, result)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, feedback, value+1)
+		return flow.Set(rc, feedback, value+1)
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.DeclareOutput(pulse.NewPort(result), pulse.NewPort(feedback)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(result), flow.NewPort(feedback)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	opts := durable.RunOptions{RunID: "stream-run", Version: "live-feedback/1"}
-	var e *pulse.Execution
+	var e *flow.Execution
 	if phase == "run" {
-		e, err = runtime.Run(ctx, g, pulse.Inputs{}, opts)
+		e, err = runtime.Run(ctx, g, flow.Inputs{}, opts)
 	} else {
-		e, err = runtime.Resume(ctx, g, pulse.Inputs{}, opts)
+		e, err = runtime.Resume(ctx, g, flow.Inputs{}, opts)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]int{"result": 42, "feedback": 43} {
-		value, state, err := pulse.ReadOutput(e, pulse.NewKey[int](name))
-		if err != nil || state != pulse.SlotStateReady || value != want {
+		value, state, err := flow.ReadOutput(e, flow.NewKey[int](name))
+		if err != nil || state != flow.SlotStateReady || value != want {
 			t.Fatalf("%s=%d state=%s err=%v, want %d", name, value, state, err, want)
 		}
 	}

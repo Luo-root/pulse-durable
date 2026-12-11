@@ -10,24 +10,58 @@ go version
 
 Expect `go1.26.0` or later. Downloads need a Go module proxy or GitHub; check connectivity and `GOPROXY` first if they fail.
 
-## 2. Install the root development commit and validate submodule source
+## 2. Use matching source checkouts
 
-The following public development commits support ordinary examples and examples using `core/flow` or `core/errors`. Specify both dependencies in the same module because earlier Durable commits use the old `Graph.Validate` signature.
+The current tutorials build workflows with `github.com/Luo-root/pulse/core/flow`. Put matching Pulse and Durable checkouts in the same parent directory as the example, named `pulse` and `pulse-durable`. With an existing workspace, add the same directories using `go work use`.
 
 ```sh
 mkdir durable-quickstart
 cd durable-quickstart
 go mod init example.com/durable-quickstart
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
+go work init . ../pulse ../pulse-durable
 ```
 
-When upgrading an existing application, verify `Resume` on a copy of its old records first. Pulse types moved into `core/flow`, so keys with one of those types as a generic argument, such as `Payload[pulse.Site]`, may yield a different definition fingerprint. `Resume` returns `ErrConflict` for a mismatched fingerprint even when the business version, inputs, and codecs are the same. Keep the old records and their matching binary and configuration to recover affected runs. [Old-record compatibility #163](https://github.com/Luo-root/pulse-durable/issues/163)
+### Activate the source workspace {#activate-workspace}
 
-To validate current SQLite, PostgreSQL, or Distributed source, put the application, the Durable root module, and the needed submodule in the same `go.work`. Each submodule's `go.mod` records the Pulse and Durable dependencies used by standalone builds. Follow the workspace commands in [Contributing](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md).
+From the example directory, set `GOWORK` in the current shell to the `go.work` file you just created. This also switches a shell that was set to `GOWORK=off` back to workspace mode. For an existing workspace, use the absolute path to its `go.work` file.
+
+PowerShell
+
+```powershell
+$env:GOWORK = (Join-Path (Get-Location).Path 'go.work')
+go env GOWORK
+```
+
+POSIX shell
+
+```sh
+export GOWORK="$(pwd)/go.work"
+go env GOWORK
+```
+
+Run the example after `go env GOWORK` prints the expected file path.
+
+The SQLite, PostgreSQL, and Distributed tutorials also add their respective submodules to `go.work`. Each submodule's `go.mod` records the dependencies used by standalone builds. [Contributing](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)
+
+When upgrading an existing application, verify `Resume` on a copy of its old records first. Pulse types moved into `core/flow`, so keys with one of those types as a generic argument, such as a key that previously used `Payload[pulse.Site]`, may yield a different definition fingerprint. `Resume` returns `ErrConflict` for a mismatched fingerprint even when the business version, inputs, and codecs are the same. Keep the old records and their matching binary and configuration to recover affected runs. [Old-record compatibility #163](https://github.com/Luo-root/pulse-durable/issues/163)
+
+### Install the released version
+
+Install Durable v0.1.0 in a standalone Go module and use the documentation and examples at that tag. [v0.1.0 Release](https://github.com/Luo-root/pulse-durable/releases/tag/v0.1.0) · [v0.1.0 Quick start](https://github.com/Luo-root/pulse-durable/blob/v0.1.0/site/en/guide/quickstart.md)
+
+```sh
+go get github.com/Luo-root/pulse-durable@v0.1.0
+```
 
 ### Earlier development versions
 
-The previously validated submodule versions can be installed in a separate project with their original dependencies. These commits use the earlier Pulse API.
+These published development commits reproduce the earlier root module combination.
+
+```sh
+go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
+```
+
+Use the earlier submodule development versions in a separate project with their original dependencies and the examples at the corresponding commits.
 
 ```sh
 go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
@@ -44,13 +78,13 @@ The root module and submodules release independently. See [SQLite](sqlite.md), [
 go list -m github.com/Luo-root/pulse-durable github.com/Luo-root/pulse
 ```
 
-Compare the results with the versions in section 2. Go may select higher versions in an existing project. In a source workspace, check which source directories Go resolves. Run `go mod tidy` after adding source imports so it retains the dependencies you intend to use.
+For a standalone installation, check the selected versions. Go may select higher versions in an existing project. In a source workspace, check which source directories Go resolves.
 
 ```sh
 go list -m -f '{{.Dir}}' github.com/Luo-root/pulse-durable github.com/Luo-root/pulse
 ```
 
-Temporarily disable workspaces for an independent check. PowerShell:
+In a standalone module with dependencies installed through `go get`, disable workspace mode to verify the versions selected from `go.mod`. Use the following command in PowerShell.
 
 ```powershell
 $env:GOWORK = 'off'
@@ -71,12 +105,12 @@ This is an import fragment, not a complete program:
 
 ```go
 import (
-    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
+    flow "github.com/Luo-root/pulse/core/flow"
 )
 ```
 
-Use `durable.NewMemoryStore()` for in-process examples, `filestore` or [SQLite](sqlite.md) for local persistence, and [PostgreSQL](postgresql.md) for database storage. Add complete source before running `go mod tidy`.
+Use `durable.NewMemoryStore()` for in-process examples, `filestore` or [SQLite](sqlite.md) for local persistence, and [PostgreSQL](postgresql.md) for database storage.
 
 ## Common problems
 

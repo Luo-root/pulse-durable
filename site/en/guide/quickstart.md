@@ -4,16 +4,16 @@ Start with a new Go module, complete one Durable `Run`, and read a declared outl
 
 ## 1. Prepare a module
 
-You need Go 1.26 or later and access to Go module downloads. Run:
+Use Go 1.26 or later and prepare the sibling `pulse` and `pulse-durable` checkouts. If you already created the `durable-quickstart` workspace during installation, continue to the next section. [Installation](installation.md)
 
 ```sh
 mkdir durable-quickstart
 cd durable-quickstart
 go mod init example.com/durable-quickstart
-go get github.com/Luo-root/pulse-durable@v0.1.0
+go work init . ../pulse ../pulse-durable
 ```
 
-If you created a module in [Installation](installation.md), continue there. This tutorial targets the v0.1.0 API and Pulse v0.5.0. This is release preparation: check [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases) for publication status; installation commands are unavailable before their tags are published.
+After creating `go.work`, [activate the source workspace](installation.md#activate-workspace).
 
 ## 2. Create main.go
 
@@ -27,8 +27,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
@@ -42,31 +42,31 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := pulse.NewKey[int]("input")
-	output := pulse.NewKey[int]("output")
-	graph, err := pulse.New("quickstart", "Add one")
+	input := flow.NewKey[int]("input")
+	output := flow.NewKey[int]("output")
+	graph, err := flow.New("quickstart", "Add one")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(pulse.NewNode("add", "Add one",
-		pulse.Requires(input), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := graph.Add(flow.NewNode("add", "Add one",
+		flow.Requires(input), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, output, value+1)
+			return flow.Set(rc, output, value+1)
 		})); err != nil {
 		return err
 	}
-	var inputs pulse.Inputs
-	if err := pulse.Seed(&inputs, input, 41); err != nil {
+	var inputs flow.Inputs
+	if err := flow.Seed(&inputs, input, 41); err != nil {
 		return err
 	}
 	execution, err := runtime.Run(context.Background(), graph, inputs,
@@ -74,11 +74,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	if err != nil {
 		return err
 	}
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		return fmt.Errorf("unexpected output state: %s", state)
 	}
 	fmt.Println("result:", value, state)
@@ -99,7 +99,6 @@ The program performs these steps:
 From the module directory containing `main.go`, run:
 
 ```sh
-go mod tidy
 go run .
 ```
 
