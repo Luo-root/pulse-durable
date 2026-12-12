@@ -43,7 +43,11 @@ go env GOWORK
 
 SQLite、PostgreSQL 和 Distributed 教程还需要将各自的子模块加入 `go.work`。各子模块的 `go.mod` 记录独立构建所用的依赖。 [贡献指南](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)
 
-升级已有应用时，先用旧记录的副本验证 `Resume`。Pulse 类型移入 `core/flow` 后，使用此类类型作为泛型参数的业务键可能有不同的定义指纹，例如原先使用 `Payload[pulse.Site]` 的键。即使业务版本、输入及 Codec 相同，`Resume` 也会对指纹不匹配的记录返回 `ErrConflict`。保留原记录及对应的二进制和配置，以便恢复受影响的运行。 [旧记录兼容性跟踪 #163](https://github.com/Luo-root/pulse-durable/issues/163)
+### 迁移已有运行
+
+在旧记录副本上用相同的业务版本、输入和 Codec 验证 `Resume`。对于 `Payload[pulse.Site]` 等引用了旧根包类型的键，`Resume` 和 `ResumeClaimed` 会在当前定义指纹失配时重建整张图的旧指纹。匹配成功后，追加提交沿用该记录的 `Definition`、根作用域与修订链。未知定义、真实接线变化、业务版本、输入或 Codec 身份变化仍返回 `ErrConflict`。
+
+`Inspect`、`Prepare` 和新建运行使用当前定义。回退时按记录原有定义选择配套的程序和配置，先验证目标程序能读取该记录。分布式任务按提交时的完整路由匹配，旧任务需要支持原路由的 Worker。保留对应 Worker 直到这些任务完成。 [旧记录验收 #163](https://github.com/Luo-root/pulse-durable/issues/163)
 
 ### 安装已发布版本
 
