@@ -66,6 +66,7 @@ func (r *Runtime) Run(ctx context.Context, g *flow.Graph, in flow.Inputs, opts R
 }
 
 // Resume 从权威记录恢复，调用方须重新提供相同输入及业务版本。
+// 对 Pulse 旧根包的类型名按完整声明复核；继续提交时沿用原记录的定义摘要。
 // 仅中断、宿主取消或可靠失败留下的 active 尝试可继续；最终真实失败的根尝试
 // 已耗尽该 RunID 的预算，Resume 不为它分配新预算。
 // 根图已有最终业务失败时返回 *pulseerrors.CheckpointScopeFailure；返回的 Execution
@@ -122,7 +123,8 @@ func (r *Runtime) executeSession(ctx context.Context, g *flow.Graph, in flow.Inp
 			return nil, fmt.Errorf("%w: claimed session run ID mismatch or invalid", ErrConflict)
 		}
 	}
-	d, err := inspectDefinition(g, r.codecs.snapshot())
+	var projection definitionProjection
+	d, err := projection.inspect(g, r.codecs.snapshot())
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +149,7 @@ func (r *Runtime) executeSession(ctx context.Context, g *flow.Graph, in flow.Inp
 			}
 			return nil, checkpointError("load run", loadErr)
 		}
-		if stored.RunID != opts.RunID || stored.Version != opts.Version || stored.Definition != d.fingerprint {
+		if stored.RunID != opts.RunID || stored.Version != opts.Version || !projection.matches(d, stored.Definition) {
 			outcome = OutcomeRejected
 			return nil, fmt.Errorf("%w: run, business version or definition mismatch", ErrConflict)
 		}

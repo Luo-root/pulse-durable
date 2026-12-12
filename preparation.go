@@ -21,7 +21,7 @@ type CodecBinding struct {
 	Stream  bool   `json:"stream"`
 }
 
-// Inspection 与 Run/Resume 使用相同的定义指纹。它不标识
+// Inspection 使用新建运行的定义指纹。Resume 另可识别旧根包类型名对应的完整定义。它不标识
 // 业务函数体；调用方仍须为业务代码管理版本。
 type Inspection struct {
 	Definition    string
@@ -191,7 +191,8 @@ func decodeInputs(ctx context.Context, g *flow.Graph, codecs *Codecs, keys *flow
 		return in, fmt.Errorf("durable: codecs and input key registry are required")
 	}
 	snapshot := &Codecs{byType: codecs.snapshot()}
-	d, err := inspectDefinition(g, snapshot.snapshot())
+	var projection definitionProjection
+	d, err := projection.inspect(g, snapshot.snapshot())
 	if err != nil {
 		return in, err
 	}
@@ -204,6 +205,10 @@ func decodeInputs(ctx context.Context, g *flow.Graph, codecs *Codecs, keys *flow
 	canonical, err := json.Marshal(values)
 	if err != nil || !bytes.Equal(canonical, payload) {
 		return in, fmt.Errorf("durable: non-canonical input envelope")
+	}
+	tags := make(map[string]string, len(projection.Topology.Graph.InPorts))
+	for _, port := range projection.Topology.Graph.InPorts {
+		tags[port.Name] = port.Type
 	}
 	previous := ""
 	for i, v := range values {
@@ -220,9 +225,9 @@ func decodeInputs(ctx context.Context, g *flow.Graph, codecs *Codecs, keys *flow
 			return flow.Inputs{}, err
 		}
 		if o.State == flow.SlotStateSkipped {
-			err = flow.SkipSeedByName(&in, keys, k.Name, k.Type.String())
+			err = flow.SkipSeedByName(&in, keys, k.Name, tags[k.Name])
 		} else {
-			err = flow.SeedByName(&in, keys, k.Name, k.Type.String(), o.Value)
+			err = flow.SeedByName(&in, keys, k.Name, tags[k.Name], o.Value)
 		}
 		if err != nil {
 			return flow.Inputs{}, fmt.Errorf("durable: input key reconstruction failed")

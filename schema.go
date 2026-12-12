@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"sort"
+	"strings"
 
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
 	flow "github.com/Luo-root/pulse/core/flow"
 )
 
@@ -46,7 +49,18 @@ type portFingerprint struct {
 	Input, Output bool
 }
 
+type definitionProjection struct {
+	Topology *flow.Topology
+	Nodes    []nodeFingerprint
+	Ports    []portFingerprint
+}
+
 func inspectDefinition(g *flow.Graph, codecs map[reflect.Type]codecEntry) (*definition, error) {
+	var projection definitionProjection
+	return projection.inspect(g, codecs)
+}
+
+func (p *definitionProjection) inspect(g *flow.Graph, codecs map[reflect.Type]codecEntry) (*definition, error) {
 	if g == nil {
 		return nil, fmt.Errorf("durable: graph is required")
 	}
@@ -116,16 +130,110 @@ func inspectDefinition(g *flow.Graph, codecs map[reflect.Type]codecEntry) (*defi
 			return nil, fmt.Errorf("durable: incomplete checkpoint declarations")
 		}
 	}
-	data, err := json.Marshal(struct {
-		Topology *flow.Topology
-		Nodes    []nodeFingerprint
-		Ports    []portFingerprint
-	}{top, nodes, ports})
+	*p = definitionProjection{top, nodes, ports}
+	data, err := json.Marshal(p)
 	if err != nil {
 		return nil, fmt.Errorf("durable: definition fingerprint failed")
 	}
 	d.fingerprint = digest(data)
 	return d, nil
+}
+
+// 只有当前摘要失配时才在本次检查的拓扑副本上还原旧类型名。每次只比对整张图的一种历史形状。
+func (p *definitionProjection) matches(d *definition, stored string) bool {
+	if stored == d.fingerprint {
+		return true
+	}
+	d.restoreRootPackageTags(p.Topology)
+	data, err := json.Marshal(p)
+	return err == nil && digest(data) == stored
+}
+
+func (d *definition) restoreRootPackageTags(top *flow.Topology) {
+	schema := d.graphs[location{top.Graph.ID, top.Graph.Path}]
+	for _, ports := range [][]flow.KeyShape{top.Graph.InPorts, top.Graph.OutPorts} {
+		for i, port := range ports {
+			key, ok := schema.inputs[port.Name]
+			if !ok {
+				key = schema.outputs[port.Name]
+			}
+			ports[i].Type = rootPackageTypeTag(port.Type, key.Type)
+		}
+	}
+	for _, node := range top.Nodes {
+		decl := schema.nodes[node.ID]
+		for i, key := range node.Requires {
+			node.Requires[i].Type = rootPackageTypeTag(key.Type, decl.Requires[i].Type)
+		}
+		for i, key := range node.Provides {
+			node.Provides[i].Type = rootPackageTypeTag(key.Type, decl.Provides[i].Type)
+		}
+		if node.Sub != nil {
+			d.restoreRootPackageTags(node.Sub)
+		}
+	}
+}
+
+// 泛型实参使用完整路径。把引号内的结构体标签作为一个整体，避免重写标签里的路径。
+var movedTypeToken = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|\.\.\.|[^][ ,()*{};\t"]+`)
+
+func rootPackageTypeTag(tag string, typ reflect.Type) string {
+	const root = "github.com/Luo-root/pulse"
+	if !strings.Contains(tag, root+"/core/") && !strings.Contains(tag, "errors.") {
+		return tag
+	}
+	var errorTypes []reflect.Type
+	if strings.Contains(tag, "errors.") {
+		errorTypes = appendErrorTypes(nil, typ)
+	}
+	return movedTypeToken.ReplaceAllStringFunc(tag, func(token string) string {
+		for _, path := range []string{root + "/core/flow.", root + "/core/errors."} {
+			if name, ok := strings.CutPrefix(token, path); ok && !strings.ContainsAny(name, "./") {
+				return root + "." + name
+			}
+		}
+		if len(errorTypes) > 0 && token == "errors."+errorTypes[0].Name() {
+			errType := errorTypes[0]
+			errorTypes = errorTypes[1:]
+			if errType.PkgPath() == reflect.TypeFor[pulseerrors.SkipError]().PkgPath() {
+				return "pulse." + errType.Name()
+			}
+		}
+		return token
+	})
+}
+
+// 短名可能来自其他同名包。按匿名容器的打印顺序关联真实类型，具名类型只展示自身。
+func appendErrorTypes(out []reflect.Type, typ reflect.Type) []reflect.Type {
+	if typ.Name() != "" {
+		if typ.PkgPath() == reflect.TypeFor[pulseerrors.SkipError]().PkgPath() || strings.HasPrefix(typ.String(), "errors.") {
+			return append(out, typ)
+		}
+		return out
+	}
+	switch typ.Kind() {
+	case reflect.Map:
+		out = appendErrorTypes(out, typ.Key())
+		return appendErrorTypes(out, typ.Elem())
+	case reflect.Array, reflect.Slice, reflect.Pointer, reflect.Chan:
+		return appendErrorTypes(out, typ.Elem())
+	case reflect.Interface:
+		for method := range typ.Methods() {
+			out = appendErrorTypes(out, method.Type)
+		}
+	case reflect.Func:
+		for input := range typ.Ins() {
+			out = appendErrorTypes(out, input)
+		}
+		for output := range typ.Outs() {
+			out = appendErrorTypes(out, output)
+		}
+	case reflect.Struct:
+		for field := range typ.Fields() {
+			out = appendErrorTypes(out, field.Type)
+		}
+	}
+	return out
 }
 
 func (d *definition) keyFingerprints(keys []flow.CheckpointKey) ([]keyFingerprint, error) {

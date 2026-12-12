@@ -43,7 +43,11 @@ Run the example after `go env GOWORK` prints the expected file path.
 
 The SQLite, PostgreSQL, and Distributed tutorials also add their respective submodules to `go.work`. Each submodule's `go.mod` records the dependencies used by standalone builds. [Contributing](https://github.com/Luo-root/pulse-durable/blob/main/CONTRIBUTING.md)
 
-When upgrading an existing application, verify `Resume` on a copy of its old records first. Pulse types moved into `core/flow`, so keys with one of those types as a generic argument, such as a key that previously used `Payload[pulse.Site]`, may yield a different definition fingerprint. `Resume` returns `ErrConflict` for a mismatched fingerprint even when the business version, inputs, and codecs are the same. Keep the old records and their matching binary and configuration to recover affected runs. [Old-record compatibility #163](https://github.com/Luo-root/pulse-durable/issues/163)
+### Migrating existing runs
+
+Test `Resume` on a copy of the old records with the same business version, inputs, and codecs. For keys that reference types from the original Pulse root package, such as `Payload[pulse.Site]`, `Resume` and `ResumeClaimed` reconstruct the original fingerprint of the entire graph when the current fingerprint differs. A match preserves the record's `Definition`, root scope, and revision chain on subsequent commits. Unknown definitions and changes to wiring, business version, inputs, or codec identity still return `ErrConflict`.
+
+`Inspect`, `Prepare`, and new runs use the current definition. For rollback, select the binary and configuration matching the record's original definition and verify that the target binary can read it. Distributed tasks require the exact route recorded at submission. Keep workers for the original routes available until those tasks finish. [Old-record verification #163](https://github.com/Luo-root/pulse-durable/issues/163)
 
 ### Install the released version
 

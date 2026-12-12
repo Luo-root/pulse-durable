@@ -74,6 +74,119 @@ func TestPreflightRejectsMissingCodecAndChannelsBeforeBusiness(t *testing.T) {
 	}
 }
 
+func TestResumeRootPackageDefinition(t *testing.T) {
+	// 用 Pulse 877a865 和 Durable 6eddca36 对同一声明调用 Inspect 得到的摘要。
+	const original = "5af709df9df3b9516c5e64c06a96400187f3a82af33a3865d97d07497a2d4eaf"
+	input := flow.NewKey[flow.BatchItem[flow.Site]]("input")
+	output := flow.NewKey[pulseerrors.CheckpointScopeFailure]("output")
+	var calls atomic.Int32
+	makeGraph := func(description string) *flow.Graph {
+		graph := testGraph(t, "graph")
+		if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+			t.Fatal(err)
+		}
+		testAdd(t, graph, flow.NewNode("sink", description, flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+			calls.Add(1)
+			return flow.Set(rc, output, pulseerrors.CheckpointScopeFailure{Scope: "saved"})
+		}))
+		return graph
+	}
+	graph := makeGraph("github.com/Luo-root/pulse/core/flow.Site")
+	codecs := NewCodecs()
+	if err := RegisterJSON[flow.BatchItem[flow.Site]](codecs, "input", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RegisterJSON[pulseerrors.CheckpointScopeFailure](codecs, "output", "1"); err != nil {
+		t.Fatal(err)
+	}
+	var in flow.Inputs
+	if err := flow.Seed(&in, input, flow.BatchItem[flow.Site]{Present: true}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	prepared, err := Prepare(ctx, graph, in, codecs)
+	if err != nil || prepared.Definition == original {
+		t.Fatalf("current definition: %s %v", prepared.Definition, err)
+	}
+	keys := flow.NewRegistry()
+	flow.MustRegisterKey(keys, input)
+	decoded, err := DecodeInputs(ctx, graph, codecs, keys, prepared.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewMemoryStore()
+	runtime := testRuntime(t, store, codecs)
+	const root = "00112233445566778899aabbccddeeff"
+	seed := RunRecord{
+		RunID: "run", Version: "1", Revision: 1, RootScope: root, Definition: original, Inputs: prepared.Inputs,
+		Scopes:   map[string]ScopeRecord{root: {Graph: "graph", Inputs: prepared.Inputs, Nodes: map[string]NodeRecord{}}},
+		Attempts: map[string]AttemptRecord{},
+	}
+	session := claimForTest(t, &countedStore{Store: store}, seed.RunID)
+	if err := session.Initialize(ctx, seed); err != nil {
+		t.Fatal(err)
+	}
+	options := RunOptions{RunID: seed.RunID, Version: seed.Version}
+	changed := makeGraph("github.com/Luo-root/pulse.Site")
+	if _, outcome, err := runtime.ResumeClaimed(ctx, session, changed, decoded, options); !errors.Is(err, ErrConflict) || outcome != OutcomeRejected {
+		t.Fatalf("description changed: %s %v", outcome, err)
+	}
+	if record, err := session.Load(ctx); err != nil || !reflect.DeepEqual(record, seed) || calls.Load() != 0 {
+		t.Fatalf("rejected resume changed record: %+v %v", record, err)
+	}
+	if _, outcome, err := runtime.ResumeClaimed(ctx, session, graph, decoded, options); err != nil || outcome != OutcomeCompleted {
+		t.Fatalf("claimed restore: %s %v", outcome, err)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+	record := readRecord(t, store, seed.RunID)
+	if record.Definition != original || record.Revision <= seed.Revision || record.RootScope != seed.RootScope {
+		t.Fatalf("unexpected identity after append: %+v", record)
+	}
+	execution, err := runtime.Resume(ctx, graph, in, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, state, err := flow.ReadOutput(execution, output)
+	if err != nil || state != flow.SlotStateReady || value.Scope != "saved" || calls.Load() != 1 {
+		t.Fatalf("restore: %+v %s %v, calls=%d", value, state, err, calls.Load())
+	}
+}
+
+func TestRootPackageTypeTag(t *testing.T) {
+	contract := reflect.TypeFor[interface {
+		Inspect(...pulseerrors.SkipError) *pulseerrors.CheckpointScopeFailure
+	}]()
+	const method = `interface { Inspect(...errors.SkipError) *errors.CheckpointScopeFailure }`
+	if got := rootPackageTypeTag(method, contract); got != `interface { Inspect(...pulse.SkipError) *pulse.CheckpointScopeFailure }` {
+		t.Fatalf("method types %q", got)
+	}
+	const container = `map[errors.CheckpointScopeFailure][]*errors.SkipError`
+	typ := reflect.TypeFor[map[pulseerrors.CheckpointScopeFailure][]*pulseerrors.SkipError]()
+	if got := rootPackageTypeTag(container, typ); got != `map[pulse.CheckpointScopeFailure][]*pulse.SkipError` {
+		t.Fatalf("map elements %q", got)
+	}
+	const original = `business.Pair[github.com/Luo-root/pulse.Site,*github.com/Luo-root/pulse.CheckpointError]`
+	const moved = `business.Pair[github.com/Luo-root/pulse/core/flow.Site,*github.com/Luo-root/pulse/core/errors.CheckpointError]`
+	if got := rootPackageTypeTag(moved, reflect.TypeFor[string]()); got != original {
+		t.Fatalf("generic arguments %q", got)
+	}
+	for _, tag := range []string{
+		`business.Payload[foreign/github.com/Luo-root/pulse/core/flow.Site]`,
+		`business.Payload[github.com/Luo-root/pulse/core/flow.example.Site]`,
+		`struct { V string "json:\"[github.com/Luo-root/pulse/core/flow.Site]\"" }`,
+		`errors.CheckpointError`,
+	} {
+		if got := rootPackageTypeTag(tag, reflect.TypeFor[string]()); got != tag {
+			t.Fatalf("unrelated name %q changed to %q", tag, got)
+		}
+	}
+}
+
 func TestResumeRejectsInputVersionDefinitionAndCodecDrift(t *testing.T) {
 	type value int
 	input, output := flow.NewKey[value]("in"), flow.NewKey[value]("out")
