@@ -158,6 +158,13 @@ func TestResumeRootPackageDefinition(t *testing.T) {
 }
 
 func TestRootPackageTypeTag(t *testing.T) {
+	contract := reflect.TypeFor[interface {
+		Inspect(...pulseerrors.SkipError) *pulseerrors.CheckpointScopeFailure
+	}]()
+	const method = `interface { Inspect(...errors.SkipError) *errors.CheckpointScopeFailure }`
+	if got := rootPackageTypeTag(method, contract); got != `interface { Inspect(...pulse.SkipError) *pulse.CheckpointScopeFailure }` {
+		t.Fatalf("method types %q", got)
+	}
 	const container = `map[errors.CheckpointScopeFailure][]*errors.SkipError`
 	typ := reflect.TypeFor[map[pulseerrors.CheckpointScopeFailure][]*pulseerrors.SkipError]()
 	if got := rootPackageTypeTag(container, typ); got != `map[pulse.CheckpointScopeFailure][]*pulse.SkipError` {

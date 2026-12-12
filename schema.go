@@ -175,7 +175,7 @@ func (d *definition) restoreRootPackageTags(top *flow.Topology) {
 }
 
 // 泛型实参使用完整路径。把引号内的结构体标签作为一个整体，避免重写标签里的路径。
-var movedTypeToken = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^][ ,()*{};\t"]+`)
+var movedTypeToken = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|\.\.\.|[^][ ,()*{};\t"]+`)
 
 func rootPackageTypeTag(tag string, typ reflect.Type) string {
 	const root = "github.com/Luo-root/pulse"
@@ -215,8 +215,19 @@ func appendErrorTypes(out []reflect.Type, typ reflect.Type) []reflect.Type {
 	case reflect.Map:
 		out = appendErrorTypes(out, typ.Key())
 		return appendErrorTypes(out, typ.Elem())
-	case reflect.Array, reflect.Slice, reflect.Pointer:
+	case reflect.Array, reflect.Slice, reflect.Pointer, reflect.Chan:
 		return appendErrorTypes(out, typ.Elem())
+	case reflect.Interface:
+		for method := range typ.Methods() {
+			out = appendErrorTypes(out, method.Type)
+		}
+	case reflect.Func:
+		for input := range typ.Ins() {
+			out = appendErrorTypes(out, input)
+		}
+		for output := range typ.Outs() {
+			out = appendErrorTypes(out, output)
+		}
 	case reflect.Struct:
 		for field := range typ.Fields() {
 			out = appendErrorTypes(out, field.Type)
