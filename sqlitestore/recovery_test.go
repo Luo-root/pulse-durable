@@ -14,9 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 const recoveryExit = 73
@@ -316,7 +317,7 @@ func TestSQLiteRecoveryHelper(t *testing.T) {
 		e, err = rt.Resume(c, g, flow.Inputs{}, opts)
 	}
 	if phase == "run" && strings.HasPrefix(scenario, "uncertain-") {
-		var checkpoint *pulseerrors.CheckpointError
+		var checkpoint *fault.CheckpointError
 		if !errors.Is(err, uncertainApply) || !errors.As(err, &checkpoint) || e == nil || e.Snapshot().Graph.Status != flow.GraphStatusFailed {
 			t.Fatalf("committed Apply error was swallowed: %v", err)
 		}
@@ -344,23 +345,23 @@ func TestSQLiteRecoveryHelper(t *testing.T) {
 
 func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*flow.Graph, flow.Key[int]) {
 	t.Helper()
-	g, err := flow.New("sqlite-chain", "")
+	g, err := pulse.New("sqlite-chain", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	one, two, result := flow.NewKey[int]("one"), flow.NewKey[int]("two"), flow.NewKey[int]("result")
+	one, two, result := pulse.NewKey[int]("one"), pulse.NewKey[int]("two"), pulse.NewKey[int]("result")
 	add := func(n *flow.Node) {
 		if err := g.Add(n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(flow.NewNode("first", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error {
+	add(pulse.NewNode("first", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "first", "call\n"); err != nil {
 			return err
 		}
 		return flow.Set(rc, one, 10)
 	}))
-	add(flow.NewNode("work", "", flow.Requires(one), flow.Provides(two), func(rc *flow.RunCtx) error {
+	add(pulse.NewNode("work", "", flow.Requires(one), flow.Provides(two), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "work", "call\n"); err != nil {
 			return err
 		}
@@ -373,7 +374,7 @@ func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*flow.Gra
 		}
 		return flow.Set(rc, two, v+1)
 	}))
-	add(flow.NewNode("tail", "", flow.Requires(two), flow.Provides(result), func(rc *flow.RunCtx) error {
+	add(pulse.NewNode("tail", "", flow.Requires(two), flow.Provides(result), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "tail", "call\n"); err != nil {
 			return err
 		}
@@ -383,15 +384,15 @@ func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*flow.Gra
 		}
 		return flow.Set(rc, result, v+1)
 	}))
-	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	if strings.HasPrefix(scenario, "sub-") || strings.HasPrefix(scenario, "retry-") {
-		parent, err := flow.New("sqlite-parent", "")
+		parent, err := pulse.New("sqlite-parent", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := flow.NewKey[int]("out")
+		out := pulse.NewKey[int]("out")
 		var aspects []flow.Aspect
 		if strings.HasPrefix(scenario, "retry-") {
 			aspects = append(aspects, flow.Retry(2, 0))
@@ -399,7 +400,7 @@ func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*flow.Gra
 		if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(result, out)}, g, aspects...); err != nil {
 			t.Fatal(err)
 		}
-		if err := parent.DeclareOutput(flow.NewPort(out)); err != nil {
+		if err := parent.DeclareOutput(pulse.NewPort(out)); err != nil {
 			t.Fatal(err)
 		}
 		return parent, out
@@ -409,12 +410,12 @@ func ordinaryRecoveryGraph(t testing.TB, dir, scenario, phase string) (*flow.Gra
 
 func streamRecoveryGraph(t testing.TB, dir string) *flow.Graph {
 	t.Helper()
-	g, err := flow.New("sqlite-stream", "")
+	g, err := pulse.New("sqlite-stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := flow.NewKey[flow.Stream[int]]("input")
-	if err := g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+	input := pulse.NewKey[flow.Stream[int]]("input")
+	if err := g.Add(pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		if err := audit(dir, "source", "call\n"); err != nil {
 			return err
 		}
@@ -438,7 +439,7 @@ func streamRecoveryGraph(t testing.TB, dir string) *flow.Graph {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(flow.NewNode("processor", "", flow.Requires(input), nil, func(rc *flow.RunCtx) error {
+	if err := g.Add(pulse.NewNode("processor", "", flow.Requires(input), nil, func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err

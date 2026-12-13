@@ -7,7 +7,7 @@ import (
 	"time"
 
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestUnknownResolutionCannotFreeReservation(t *testing.T) {

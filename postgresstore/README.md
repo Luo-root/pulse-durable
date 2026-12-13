@@ -10,15 +10,10 @@
 
 可选 PostgreSQL 后端，实现 Durable `Store` / `Session`，使用 `pgx/v5` 与 `pgxpool`。当前 API 以源码 checkout 为准，要求 **Go 1.26+**。
 
-以下为先前验证的开发组合。当前源码接入使用下方安装页中的工作区。
-
-```sh
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
-go get github.com/Luo-root/pulse-durable/postgresstore@v0.1.1-0.20261108164227-4babad07420f
-```
+当前源码接入使用下方安装页中的工作区。
 
 - [PostgreSQL 完整教程](../site/guide/postgresql.md)：数据库与权限、环境变量 DSN、完整 Run/Resume 程序、读取持久化成果、Initialize/Apply/Load 和 Codec、连接与关闭。
-- [安装与版本](../site/guide/installation.md)：当前根开发 pin、子模块源码验证与发布边界。
+- [安装与版本](../site/guide/installation.md)：选择配对的 Pulse 依赖、核对子模块源码与发布版本。
 - [贡献指南](../CONTRIBUTING.md)：独立模块和源码工作区验证。根 `./...` 不包含本模块。
 
 初始化创建并严格检查专用 `pulse_durable` schema v3。每个 Session 在 Close 前占用一条池连接；跨 Store Acquire 的池等待和 advisory lock 检测默认合计最多 30 秒，调用方更短 deadline 优先。池耗尽超时是 `context.DeadlineExceeded`，不伪报 `ErrBusy`。解锁不确定则销毁连接，清理最多 5 秒。advisory lock 不是 lease/fencing、派发或自动接管；外部副作用仍需幂等。Initialize/Apply 提交错误不自动重试，应停止原调用、等待所有权释放并重新 Load。不要记录 DSN 或密码；先停止业务运行再关闭 Session/Store。
@@ -47,7 +42,7 @@ This optional PostgreSQL backend implements Durable `Store` / `Session` with `pg
 Use the workspace in the installation guide below for current source.
 
 - [Complete PostgreSQL tutorial](../site/en/guide/postgresql.md): database permissions, environment DSN, complete Run/Resume program, persistent output reading, Initialize/Apply/Load and Codec, connections and shutdown.
-- [Installation and versions](../site/en/guide/installation.md): current root development pin, submodule source validation, and release boundaries.
+- [Installation and versions](../site/en/guide/installation.md): select the matching Pulse dependency and check submodule sources and released versions.
 - [Contributing](../CONTRIBUTING.md): independent-module and source-workspace validation. Root `./...` excludes this module.
 
 Initialization creates and strictly checks dedicated schema `pulse_durable` v3. Each Session occupies a pool connection until Close. Across Stores, Acquire pool waiting and advisory-lock detection share a default maximum of 30 seconds, with shorter caller deadlines taking precedence. Pool-exhaustion timeout is `context.DeadlineExceeded`, not fabricated `ErrBusy`. Uncertain unlock destroys the connection, with cleanup bounded to five seconds. Advisory locks are not leases/fencing, dispatch, or automatic takeover; external effects still require idempotency. Initialize/Apply commit errors are not automatically retried: stop the original call, wait for ownership release, and Load again. Never log DSNs or passwords; stop business execution before closing Sessions/Store.

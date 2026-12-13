@@ -14,11 +14,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
 	"github.com/Luo-root/pulse-durable/distributed/postgres"
 	"github.com/Luo-root/pulse-durable/distributed/worker"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // Config 不含凭据。DSN 通过环境单独提供。
@@ -85,17 +86,17 @@ func (e *emitter) emit(v Event) {
 // 提交方与工作进程共享 Assembly；构建图时绝不调用
 // 回调。第二个节点依赖已持久化的第一个节点输出。
 func Assembly(body func(*flow.RunCtx, string, string) error) (d.Assembly, error) {
-	g, err := flow.New("distributed-systemtest", "checkpoint process recovery")
+	g, err := pulse.New("distributed-systemtest", "checkpoint process recovery")
 	if err != nil {
 		return d.Assembly{}, err
 	}
-	id := flow.NewKey[string]("run_id")
-	prefix := flow.NewKey[int]("prefix")
-	result := flow.NewKey[int]("result")
-	if err = g.DeclareInput(flow.NewPort(id)); err != nil {
+	id := pulse.NewKey[string]("run_id")
+	prefix := pulse.NewKey[int]("prefix")
+	result := pulse.NewKey[int]("result")
+	if err = g.DeclareInput(pulse.NewPort(id)); err != nil {
 		return d.Assembly{}, err
 	}
-	if err = g.Add(flow.NewNode("prefix", "", flow.Requires(id), flow.Provides(prefix), func(rc *flow.RunCtx) error {
+	if err = g.Add(pulse.NewNode("prefix", "", flow.Requires(id), flow.Provides(prefix), func(rc *flow.RunCtx) error {
 		run, err := flow.Get(rc, id)
 		if err != nil {
 			return err
@@ -109,7 +110,7 @@ func Assembly(body func(*flow.RunCtx, string, string) error) (d.Assembly, error)
 	})); err != nil {
 		return d.Assembly{}, err
 	}
-	if err = g.Add(flow.NewNode("suffix", "", append(flow.Requires(id), flow.Requires(prefix)...), flow.Provides(result), func(rc *flow.RunCtx) error {
+	if err = g.Add(pulse.NewNode("suffix", "", append(flow.Requires(id), flow.Requires(prefix)...), flow.Provides(result), func(rc *flow.RunCtx) error {
 		run, err := flow.Get(rc, id)
 		if err != nil {
 			return err
@@ -127,10 +128,10 @@ func Assembly(body func(*flow.RunCtx, string, string) error) (d.Assembly, error)
 	})); err != nil {
 		return d.Assembly{}, err
 	}
-	if err = g.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err = g.DeclareOutput(pulse.NewPort(result)); err != nil {
 		return d.Assembly{}, err
 	}
-	keys := flow.NewRegistry()
+	keys := pulse.NewRegistry()
 	if err = flow.RegisterKey(keys, id); err != nil {
 		return d.Assembly{}, err
 	}
@@ -142,7 +143,7 @@ func Task(ctx context.Context, ns, id, version string) (d.Task, error) {
 		return d.Task{}, err
 	}
 	var in flow.Inputs
-	if err = flow.Seed(&in, flow.NewKey[string]("run_id"), id); err != nil {
+	if err = flow.Seed(&in, pulse.NewKey[string]("run_id"), id); err != nil {
 		return d.Task{}, err
 	}
 	return d.NewTask(ctx, d.Identity{Namespace: ns, RunID: id}, "systemtest", version, a.Graph, in, a.Codecs)

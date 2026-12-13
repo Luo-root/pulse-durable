@@ -27,12 +27,6 @@ After creating `go.work`, set `GOWORK` as shown in the “Activate the source wo
 
 With an existing workspace, add these directories with `go work use`. For a standalone build of `distributed`, set `GOWORK=off` to use the dependencies pinned in its `go.mod`. [go.mod](go.mod)
 
-You can use the earlier development commit below in a separate project with its original dependencies. The examples on this page use the source workspace above.
-
-```sh
-go get github.com/Luo-root/pulse-durable/distributed@v0.0.0-20261108164227-4babad07420f
-```
-
 ## Physical synthesis entrypoints
 
 PostgreSQL installs five independent `jsonb` entrypoints: `storage_inspect`, `storage_compact_begin`, `storage_compact_publish`, `storage_compact_abort`, and `storage_compact_find`. It no longer installs `maintenance(text,jsonb)` or a compatibility dispatcher. Go retains `InspectStorage`, `CompactStorage`, and `FindMaintenance`; internal calls use a fixed SQL allowlist, with no arbitrary SQL execution API.
@@ -73,30 +67,31 @@ import (
     "os/signal"
     "time"
 
+    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
     d "github.com/Luo-root/pulse-durable/distributed"
     "github.com/Luo-root/pulse-durable/distributed/postgres"
     "github.com/Luo-root/pulse-durable/distributed/worker"
-    flow "github.com/Luo-root/pulse/core/flow"
+    "github.com/Luo-root/pulse/flow"
 )
 
 type Document struct { Text string `json:"text"` }
 var id = d.Identity{Namespace: "documents", RunID: "document-001"}
 
 func assembly() (d.Assembly, error) {
-    g, err := flow.New("document", "Copy a document")
+    g, err := pulse.New("document", "Copy a document")
     if err != nil { return d.Assembly{}, err }
-    input := flow.NewKey[Document]("input")
-    output := flow.NewKey[Document]("output")
-    if err = g.DeclareInput(flow.NewPort(input)); err != nil { return d.Assembly{}, err }
-    if err = g.DeclareOutput(flow.NewPort(output)); err != nil { return d.Assembly{}, err }
-    if err = g.Add(flow.NewNode("copy", "Copy", flow.Requires(input), flow.Provides(output),
+    input := pulse.NewKey[Document]("input")
+    output := pulse.NewKey[Document]("output")
+    if err = g.DeclareInput(pulse.NewPort(input)); err != nil { return d.Assembly{}, err }
+    if err = g.DeclareOutput(pulse.NewPort(output)); err != nil { return d.Assembly{}, err }
+    if err = g.Add(pulse.NewNode("copy", "Copy", flow.Requires(input), flow.Provides(output),
         func(rc *flow.RunCtx) error {
             v, err := flow.Get(rc, input)
             if err != nil { return err }
             return flow.Set(rc, output, v)
         })); err != nil { return d.Assembly{}, err }
-    keys := flow.NewRegistry()
+    keys := pulse.NewRegistry()
     if err = flow.RegisterKey(keys, input); err != nil { return d.Assembly{}, err }
     codecs := durable.NewCodecs()
     if err = durable.RegisterJSON[Document](codecs, "example/document", "1"); err != nil { return d.Assembly{}, err }
@@ -156,7 +151,7 @@ func run() error {
         a, err := assembly()
         if err != nil { return err }
         var in flow.Inputs
-        if err = flow.Seed(&in, flow.NewKey[Document]("input"), Document{Text: "Hello"}); err != nil { return err }
+        if err = flow.Seed(&in, pulse.NewKey[Document]("input"), Document{Text: "Hello"}); err != nil { return err }
         task, err := d.NewTask(ctx, id, "copy", "document/1", a.Graph, in, a.Codecs)
         if err != nil { return err }
         result, err := c.Submit(ctx, task)

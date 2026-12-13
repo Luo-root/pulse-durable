@@ -10,24 +10,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func fixture(t *testing.T) (Assembly, flow.Inputs) {
 	t.Helper()
-	g, err := flow.New("portable", "finite inputs")
+	g, err := pulse.New("portable", "finite inputs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := flow.NewKey[[]byte]("value")
-	if err = g.DeclareInput(flow.NewPort(k)); err != nil {
+	k := pulse.NewKey[[]byte]("value")
+	if err = g.DeclareInput(pulse.NewPort(k)); err != nil {
 		t.Fatal(err)
 	}
-	if err = g.Add(flow.NewNode("consume", "no preparation execution", flow.Requires(k), nil, func(*flow.RunCtx) error { panic("BUSINESS MUST NOT RUN") })); err != nil {
+	if err = g.Add(pulse.NewNode("consume", "no preparation execution", flow.Requires(k), nil, func(*flow.RunCtx) error { panic("BUSINESS MUST NOT RUN") })); err != nil {
 		t.Fatal(err)
 	}
-	keys := flow.NewRegistry()
+	keys := pulse.NewRegistry()
 	if err = flow.RegisterKey(keys, k); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +300,7 @@ func TestFactoryFailureSanitized(t *testing.T) {
 		calls++
 		a, _ := fixture(t)
 		if calls > 1 {
-			a.Graph, _ = flow.New("changed", "changed")
+			a.Graph, _ = pulse.New("changed", "changed")
 		}
 		return a, nil
 	})

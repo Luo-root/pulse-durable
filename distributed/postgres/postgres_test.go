@@ -13,10 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
 	"github.com/Luo-root/pulse-durable/recordio"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,11 +25,11 @@ import (
 
 func taskFixture(t *testing.T, ns, id string) d.Task {
 	t.Helper()
-	g, e := flow.New("distributed-test", "no side effects")
+	g, e := pulse.New("distributed-test", "no side effects")
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = g.Add(flow.NewNode("one", "one", nil, nil, func(*flow.RunCtx) error { return nil })); e != nil {
+	if e = g.Add(pulse.NewNode("one", "one", nil, nil, func(*flow.RunCtx) error { return nil })); e != nil {
 		t.Fatal(e)
 	}
 	task, e := d.NewTask(context.Background(), d.Identity{Namespace: ns, RunID: id}, "test", "v1", g, flow.Inputs{}, durable.NewCodecs())
