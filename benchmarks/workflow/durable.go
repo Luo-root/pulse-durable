@@ -12,6 +12,7 @@ import (
 	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
+	"github.com/Luo-root/pulse/flow"
 )
 
 const runID = "scale"
@@ -19,8 +20,8 @@ const runID = "scale"
 type durableRunner struct {
 	store       durable.Store
 	runtime     *durable.Runtime
-	graph       *pulse.Graph
-	output      pulse.Key[uint64]
+	graph       *flow.Graph
+	output      flow.Key[uint64]
 	parallelism int
 	meter       *meterStore
 }
@@ -51,7 +52,7 @@ func prepareDurable(ctx context.Context, c config, dir string, a *audit, crash i
 	if err != nil {
 		return nil, err
 	}
-	keys := make([]pulse.Key[uint64], c.Nodes)
+	keys := make([]flow.Key[uint64], c.Nodes)
 	for i := range keys {
 		keys[i] = pulse.NewKey[uint64](fmt.Sprintf("v%d", i))
 	}
@@ -59,11 +60,11 @@ func prepareDurable(ctx context.Context, c config, dir string, a *audit, crash i
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		requires := pulse.Requires[uint64]()
+		requires := flow.Requires[uint64]()
 		if i > 0 {
-			requires = pulse.Requires(keys[i-1])
+			requires = flow.Requires(keys[i-1])
 		}
-		n := pulse.NewNode(fmt.Sprintf("n%d", i), "compute", requires, pulse.Provides(keys[i]), func(rc *pulse.RunCtx) error {
+		n := pulse.NewNode(fmt.Sprintf("n%d", i), "compute", requires, flow.Provides(keys[i]), func(rc *flow.RunCtx) error {
 			leave, err := a.enter(i)
 			if err != nil {
 				return err
@@ -71,13 +72,13 @@ func prepareDurable(ctx context.Context, c config, dir string, a *audit, crash i
 			defer leave()
 			input := uint64(1)
 			if i > 0 {
-				v, err := pulse.Get(rc, keys[i-1])
+				v, err := flow.Get(rc, keys[i-1])
 				if err != nil {
 					return err
 				}
 				input += v
 			}
-			return pulse.Set(rc, keys[i], compute(input, i, c.Rounds))
+			return flow.Set(rc, keys[i], compute(input, i, c.Rounds))
 		})
 		if err := s.graph.Add(n); err != nil {
 			return nil, err
@@ -91,19 +92,19 @@ func prepareDurable(ctx context.Context, c config, dir string, a *audit, crash i
 }
 
 func (s *durableRunner) run(ctx context.Context, resume bool) (uint64, error) {
-	opts := durable.RunOptions{RunID: runID, Version: "compute/1", ExecOptions: []pulse.ExecOption{pulse.WithExecMaxRunning(s.parallelism)}}
-	var e *pulse.Execution
+	opts := durable.RunOptions{RunID: runID, Version: "compute/1", ExecOptions: []flow.ExecOption{flow.WithExecMaxRunning(s.parallelism)}}
+	var e *flow.Execution
 	var err error
 	if resume {
-		e, err = s.runtime.Resume(ctx, s.graph, pulse.Inputs{}, opts)
+		e, err = s.runtime.Resume(ctx, s.graph, flow.Inputs{}, opts)
 	} else {
-		e, err = s.runtime.Run(ctx, s.graph, pulse.Inputs{}, opts)
+		e, err = s.runtime.Run(ctx, s.graph, flow.Inputs{}, opts)
 	}
 	if err != nil {
 		return 0, err
 	}
-	v, state, err := pulse.ReadOutput(e, s.output)
-	if err == nil && state != pulse.SlotStateReady {
+	v, state, err := flow.ReadOutput(e, s.output)
+	if err == nil && state != flow.SlotStateReady {
 		err = fmt.Errorf("terminal output state %s", state)
 	}
 	return v, err
