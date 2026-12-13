@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 const crashExit = 73
@@ -180,7 +181,7 @@ func TestDependencyRecoveryProcessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := flow.New("dependency-"+kind, "")
+	g, err := pulse.New("dependency-"+kind, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,10 +193,10 @@ func TestDependencyRecoveryProcessHelper(t *testing.T) {
 		if kind == "mixed-skip" {
 			aspects = append(aspects, flow.Retry(2, 0))
 		}
-		err = g.Add(flow.NewNode("work", "", nil, nil, func(rc *flow.RunCtx) error {
+		err = g.Add(pulse.NewNode("work", "", nil, nil, func(rc *flow.RunCtx) error {
 			logCall(dir, "work")
 			if kind == "mixed-skip" {
-				return errors.Join(pulseerrors.NoValue(), business)
+				return errors.Join(fault.NoValue(), business)
 			}
 			request := filepath.Join(dir, "interrupt.request")
 			data, err := os.ReadFile(request)
@@ -209,7 +210,7 @@ func TestDependencyRecoveryProcessHelper(t *testing.T) {
 				}
 				rc.Cancel()
 				if kind == "cancel-skip" {
-					return pulseerrors.NoValue()
+					return fault.NoValue()
 				}
 				return nil
 			case "consumed":
@@ -230,7 +231,7 @@ func TestDependencyRecoveryProcessHelper(t *testing.T) {
 	} else {
 		_, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 	}
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	if errors.As(err, &checkpoint) || ctx.Err() != nil {
 		t.Fatalf("unexpected reliable/host failure: %v", err)
 	}
@@ -335,7 +336,7 @@ func TestRecoveryProcessHelper(t *testing.T) {
 		e, err = runtime.Resume(ctx, g, flow.Inputs{}, opts)
 	}
 	if scenario == "uncertain-commit" && phase == "run" {
-		if err == nil || !errors.Is(err, pulseerrors.ErrSkipped) || e.Snapshot().Graph.Status != flow.GraphStatusFailed {
+		if err == nil || !errors.Is(err, fault.ErrSkipped) || e.Snapshot().Graph.Status != flow.GraphStatusFailed {
 			t.Fatalf("uncertain commit was swallowed: %v", err)
 		}
 		os.Exit(crashExit)
@@ -355,23 +356,23 @@ func TestRecoveryProcessHelper(t *testing.T) {
 func recoveryGraph(t *testing.T, dir, scenario, phase string) (*flow.Graph, flow.Key[int]) {
 	t.Helper()
 	newGraph := func(id, description string) *flow.Graph {
-		g, err := flow.New(id, description)
+		g, err := pulse.New(id, description)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return g
 	}
-	c1, c2, c3 := flow.NewKey[int]("c1"), flow.NewKey[int]("c2"), flow.NewKey[int]("c3")
+	c1, c2, c3 := pulse.NewKey[int]("c1"), pulse.NewKey[int]("c2"), pulse.NewKey[int]("c3")
 	child := newGraph("child", "文档处理")
 	add := func(g *flow.Graph, n *flow.Node) {
 		if err := g.Add(n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(child, flow.NewNode("C1", "下载", nil, flow.Provides(c1), func(rc *flow.RunCtx) error {
+	add(child, pulse.NewNode("C1", "下载", nil, flow.Provides(c1), func(rc *flow.RunCtx) error {
 		return flow.Set(rc, c1, logCall(dir, "C1")*10)
 	}))
-	add(child, flow.NewNode("C2", "提取", flow.Requires(c1), flow.Provides(c2), func(rc *flow.RunCtx) error {
+	add(child, pulse.NewNode("C2", "提取", flow.Requires(c1), flow.Provides(c2), func(rc *flow.RunCtx) error {
 		logCall(dir, "C2")
 		v, err := flow.Get(rc, c1)
 		if err != nil {
@@ -379,7 +380,7 @@ func recoveryGraph(t *testing.T, dir, scenario, phase string) (*flow.Graph, flow
 		}
 		return flow.Set(rc, c2, v+1)
 	}))
-	add(child, flow.NewNode("C3", "摘要", flow.Requires(c2), flow.Provides(c3), func(rc *flow.RunCtx) error {
+	add(child, pulse.NewNode("C3", "摘要", flow.Requires(c2), flow.Provides(c3), func(rc *flow.RunCtx) error {
 		count := logCall(dir, "C3")
 		if phase == "run" {
 			switch scenario {
@@ -400,17 +401,17 @@ func recoveryGraph(t *testing.T, dir, scenario, phase string) (*flow.Graph, flow
 		}
 		return flow.Set(rc, c3, v+1)
 	}))
-	if err := child.DeclareOutput(flow.NewPort(c3)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(c3)); err != nil {
 		t.Fatal(err)
 	}
 	mounted, mountedKey := child, c3
 	if scenario == "nested-sub" {
 		middle := newGraph("middle", "中层组合")
-		mk := flow.NewKey[int]("middle-result")
+		mk := pulse.NewKey[int]("middle-result")
 		if err := flow.Sub(middle, "deep", "深层子图", []flow.SubBind{flow.Out(c3, mk)}, child); err != nil {
 			t.Fatal(err)
 		}
-		if err := middle.DeclareOutput(flow.NewPort(mk)); err != nil {
+		if err := middle.DeclareOutput(pulse.NewPort(mk)); err != nil {
 			t.Fatal(err)
 		}
 		mounted, mountedKey = middle, mk
@@ -438,11 +439,11 @@ func recoveryGraph(t *testing.T, dir, scenario, phase string) (*flow.Graph, flow
 		aspects = append(aspects, flow.Retry(2, 0))
 	}
 	parent := newGraph("parent", "父工作流")
-	result := flow.NewKey[int]("result")
+	result := pulse.NewKey[int]("result")
 	if err := flow.Sub(parent, "process", "处理文档", []flow.SubBind{flow.Out(mountedKey, result)}, mounted, aspects...); err != nil {
 		t.Fatal(err)
 	}
-	if err := parent.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err := parent.DeclareOutput(pulse.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	return parent, result
@@ -483,7 +484,7 @@ func (s *injectedSession) observe(record durable.RunRecord, commit func() error)
 		for _, scope := range record.Scopes {
 			if _, ok := scope.Nodes["C2"]; ok {
 				s.first = false
-				return fmt.Errorf("injected uncertain write: %w", pulseerrors.ErrSkipped)
+				return fmt.Errorf("injected uncertain write: %w", fault.ErrSkipped)
 			}
 		}
 	}

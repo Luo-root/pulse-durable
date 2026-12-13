@@ -3,8 +3,8 @@ module github.com/Luo-root/pulse-durable/benchmarks/workflow
 go 1.26.0
 
 require (
-	github.com/Luo-root/pulse v0.5.2
-	github.com/Luo-root/pulse-durable v0.1.1-0.20261108162459-ccc90d4b53c3
+	github.com/Luo-root/pulse v0.5.3-0.20261212135431-a1382a5eaf95
+	github.com/Luo-root/pulse-durable v0.1.1-0.20261213031937-908700f72643
 	github.com/cschleiden/go-workflows v1.4.2
 )
 

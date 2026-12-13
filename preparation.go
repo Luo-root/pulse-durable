@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sort"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // CodecBinding 标识每个图键，包括托管流元素编解码器。

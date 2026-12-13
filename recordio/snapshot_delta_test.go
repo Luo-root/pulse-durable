@@ -6,9 +6,10 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/recordio"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type snapshotCountingStore struct {
@@ -63,11 +64,11 @@ func (s *snapshotCountingSession) Apply(_ context.Context, b durable.ChangeBatch
 }
 
 func TestSnapshotDeltaMatchesRuntimeEveryRevision(t *testing.T) {
-	g, err := flow.New("snapshot-count", "")
+	g, err := pulse.New("snapshot-count", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := flow.NewKey[flow.Stream[int]]("输入<&>中文")
+	key := pulse.NewKey[flow.Stream[int]]("输入<&>中文")
 	const n = 128
 	if err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= n; i++ {

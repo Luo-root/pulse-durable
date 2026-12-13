@@ -34,8 +34,9 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
@@ -49,19 +50,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := flow.NewKey[int]("input")
-	output := flow.NewKey[int]("output")
-	graph, err := flow.New("quickstart", "Add one")
+	input := pulse.NewKey[int]("input")
+	output := pulse.NewKey[int]("output")
+	graph, err := pulse.New("quickstart", "Add one")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(flow.NewNode("add", "Add one",
+	if err := graph.Add(pulse.NewNode("add", "Add one",
 		flow.Requires(input), flow.Provides(output),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, input)
@@ -127,14 +128,14 @@ Online documentation: [English](https://luo-root.github.io/pulse-durable/en/) ·
 
 ## Current boundaries
 
-- Supports ordinary values, managed `Stream[T]` from `core/flow`, static child graphs, and persistent node Retry and message retry budgets. `Resume` continues remaining budgets. Results beneath a failed parent attempt stay in the record and cannot be reused.
+- Supports ordinary values, managed `Stream[T]` from `flow`, static child graphs, and persistent node Retry and message retry budgets. `Resume` continues remaining budgets. Results beneath a failed parent attempt stay in the record and cannot be reused.
 - Messages are durably appended before delivery. `HandleMessage` confirms its input, explicit `SetMessageState` snapshot, and outputs in one `ChangeBatch` applied atomically through `Apply`. Recovery reclaims ordinary message values into complete-node staging; publication still waits for complete node confirmation without replaying acknowledged inputs. Active sources must declare `WithStreamSource(id, true)` and continue through `StreamWriter.Position()` and `SendAt`. Completed sources rebuild unacknowledged tails without rerunning the source body.
 - `RunID` and business `Version` must be nonempty UTF-8 text. Invalid text is rejected as an argument error before accessing Store; `Version` does not require SemVer syntax. Recovery needs the same definition, inputs, and encoding contract. Change the business version when changing functions, closures, or Aspect semantics.
 - `filestore` targets one local host and depends on exclusive file locking and atomic replacement within a directory. After taking the lock, Acquire removes strictly matched temporary files left by that run and reports cleanup errors; `.head` references establish authority over committed snapshots and batches. It does not provide distributed leases, dispatch across machines, or a durability guarantee for power loss. `MemoryStore` validates only the in-process protocol.
 - External effects from unconfirmed nodes may repeat. Applications need idempotency keys, transactions, deduplication, or an outbox. Durable does not promise exactly-once effects or deterministic replay. Hosts can register business waits and Cancel/Resume as described in [composition](site/en/guide/composition.md); the library includes no wake-up service. Channel, function, and `unsafe.Pointer` values are unsupported.
 - Domain records have no format version; business `Version` remains. All-nil optional HistorySummaries/CommitIndex/Provenance fields describe an ordinary record; any present component requires complete closure. Summaries and provenance grant no authority. Current boundaries use wire `2`, snapshot envelope `2`, and Task top-level protocol `2` / payload_format `1`. Old bytes are explicitly rejected and preserved, without automatic migration, re-signing, or re-encoding. Codecs encode message elements, cursors, and explicit state, never stream endpoints; nested channel values remain unsupported.
 - Root `BuildHistoryCompressionBatch` provides authoritative-record replanning, complete exact CAS deletion, same-batch AppliedRevision/CommitIndex, and recovery closure. `PlanHistoryCompression` remains read-only with `Executable=false`. First authoritative evidence materialization, distributed semantic compression/floors/permanent receipts, and positioned derived replay remain unfinished. Physical compact, GC, retention, semantic compression, and Replay are separate capabilities; see [Storage](site/en/guide/storage.md).
-- `RunOptions.BeforeStart` lets the host subscribe with `SubscribeStream` from `core/flow` and launch its reader before Start. Run/Resume hold the Session through Wait. Readers must acknowledge messages or explicitly stop.
+- `RunOptions.BeforeStart` lets the host subscribe with `SubscribeStream` from `flow` and launch its reader before Start. Run/Resume hold the Session through Wait. Readers must acknowledge messages or explicitly stop.
 - Checkpoints contain encoded business outputs and are not encrypted containers. The host manages storage access, backups, and retention.
 
 ## Validate the repository

@@ -8,8 +8,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	"github.com/Luo-root/pulse-durable/internal/snapshotfmt"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func memorySeedDigest(r RunRecord) [32]byte {
@@ -257,11 +258,11 @@ func TestUnifiedRuntimeMemoryManaged500(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := flow.New("unified", "")
+	g, err := pulse.New("unified", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := flow.NewKey[flow.Stream[int]]("numbers")
+	key := pulse.NewKey[flow.Stream[int]]("numbers")
 	err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= 500; i++ {
 			if err := w.SendAt(i, i); err != nil {

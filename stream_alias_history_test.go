@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type activeAliasSignals struct {
@@ -47,16 +48,16 @@ func newActiveAliasSignals() *activeAliasSignals {
 
 func activeAliasGraph(t *testing.T, s *activeAliasSignals, resumable bool) *flow.Graph {
 	t.Helper()
-	root, err := flow.New("active-alias", "")
+	root, err := pulse.New("active-alias", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := flow.New("empty-pass", "")
+	child, err := pulse.New("empty-pass", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	original, inlet, alias := flow.NewKey[flow.Stream[int]]("original"), flow.NewKey[flow.Stream[int]]("inlet"), flow.NewKey[flow.Stream[int]]("alias")
-	if err := root.Add(flow.NewNode("source", "", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
+	original, inlet, alias := pulse.NewKey[flow.Stream[int]]("original"), pulse.NewKey[flow.Stream[int]]("inlet"), pulse.NewKey[flow.Stream[int]]("alias")
+	if err := root.Add(pulse.NewNode("source", "", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
 		s.sourceCalls.Add(1)
 		writer, err := flow.OpenStream(rc, original, flow.WithBuffer(1), flow.WithStreamSource("one-value", resumable))
 		if err != nil {
@@ -77,10 +78,10 @@ func activeAliasGraph(t *testing.T, s *activeAliasSignals, resumable bool) *flow
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareInput(flow.NewPort(inlet)); err != nil {
+	if err := child.DeclareInput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(flow.NewPort(inlet)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
 	aspect := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
@@ -108,7 +109,7 @@ func activeAliasGraph(t *testing.T, s *activeAliasSignals, resumable bool) *flow
 	if err := flow.Sub(root, "mount", "", []flow.SubBind{flow.In(original, inlet), flow.Out(inlet, alias)}, child, aspect); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.Add(flow.NewNode("sink", "", flow.Requires(alias), nil, func(rc *flow.RunCtx) error {
+	if err := root.Add(pulse.NewNode("sink", "", flow.Requires(alias), nil, func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, alias)
 		if err != nil {
 			return err
@@ -261,21 +262,21 @@ func waitFailedAlias(rc *flow.RunCtx, signal <-chan struct{}) error {
 func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *flow.Graph {
 	t.Helper()
 	graph := func(id string) *flow.Graph {
-		g, err := flow.New(id, "")
+		g, err := pulse.New(id, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return g
 	}
 	root, child, pass := graph("retry-alias-root"), graph("retry-alias-child"), graph("retry-alias-pass")
-	input, inlet, alias := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("inlet"), flow.NewKey[flow.Stream[int]]("alias")
-	result, output := flow.NewKey[int]("result"), flow.NewKey[int]("output")
+	input, inlet, alias := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("inlet"), pulse.NewKey[flow.Stream[int]]("alias")
+	result, output := pulse.NewKey[int]("result"), pulse.NewKey[int]("output")
 	add := func(g *flow.Graph, n *flow.Node) {
 		if err := g.Add(n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(child, flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+	add(child, pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		attempt := int(s.sourceCalls.Add(1))
 		if attempt > 2 {
 			return fmt.Errorf("source reran attempt %d", attempt)
@@ -299,10 +300,10 @@ func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *flow
 		}
 		return nil
 	}))
-	if err := pass.DeclareInput(flow.NewPort(inlet)); err != nil {
+	if err := pass.DeclareInput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pass.DeclareOutput(flow.NewPort(inlet)); err != nil {
+	if err := pass.DeclareOutput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
 	observe := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
@@ -329,7 +330,7 @@ func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *flow
 	if err := flow.Sub(child, "pass", "", []flow.SubBind{flow.In(input, inlet), flow.Out(inlet, alias)}, pass, observe); err != nil {
 		t.Fatal(err)
 	}
-	add(child, flow.NewNode("sink", "", flow.Requires(alias), flow.Provides(result), func(rc *flow.RunCtx) error {
+	add(child, pulse.NewNode("sink", "", flow.Requires(alias), flow.Provides(result), func(rc *flow.RunCtx) error {
 		s.sinkCalls.Add(1)
 		stream, err := flow.Get(rc, alias)
 		if err != nil {
@@ -359,13 +360,13 @@ func failedAliasGraph(t *testing.T, s *failedAliasSignals, resumable bool) *flow
 		}
 		return flow.Set(rc, result, 7)
 	}))
-	if err := child.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.Sub(root, "outer", "", []flow.SubBind{flow.Out(result, output)}, child, flow.Retry(2, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := root.DeclareOutput(pulse.NewPort(output)); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -508,7 +509,7 @@ func TestFailedAliasHistoryDoesNotBlockSuccessfulRetryResume(t *testing.T) {
 				t.Fatalf("two-attempt Run: %v", err)
 			}
 			assertOutput := func(e *flow.Execution) {
-				value, state, err := flow.ReadOutput(e, flow.NewKey[int]("output"))
+				value, state, err := flow.ReadOutput(e, pulse.NewKey[int]("output"))
 				if err != nil || state != flow.SlotStateReady || value != 7 {
 					t.Fatalf("output=%d %s %v", value, state, err)
 				}

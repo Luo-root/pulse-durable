@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sort"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func (s *runState) openChild(ctx context.Context, req flow.CheckpointChild) ([]flow.NodeCheckpoint, error) {

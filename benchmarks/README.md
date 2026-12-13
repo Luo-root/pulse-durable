@@ -15,7 +15,7 @@
 
 ## 当前依赖与历史实验
 
-当前可复跑源码要求 Go `1.26.0+`，固定 Pulse `v0.5.2`、Durable `v0.1.1-0.20261029022550-ce30b655d639`；旧双框架模块的对照仍保留 go-workflows `v1.4.2`，其 pure-Go SQLite 依赖为 `modernc.org/sqlite v1.27.0`。`GOWORK=off` 使用这些公开依赖；源码联调须另行注明 workspace，不能混称公开依赖验收。下面的历史数据未因依赖更新而重跑。
+当前源码要求 Go `1.26.0+`。在 `workflow` 目录设置 `GOWORK=off`，运行 `go list -m github.com/Luo-root/pulse github.com/Luo-root/pulse-durable` 核对独立构建的版本。基准用 `pulse` 创建对象，用 `flow` 装配和执行工作流。源码联调时另行记录工作区及实际模块目录。历史采样版本见下节。 [完整依赖](workflow/go.mod)
 
 2026-10-17 历史实验的采样版本保持不变：
 

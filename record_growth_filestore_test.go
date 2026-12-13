@@ -15,9 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestRecordGrowthHistorySurvivesDrainAndResume(t *testing.T) {
@@ -278,14 +279,14 @@ func growthValue(tb testing.TB, name string, value any, typeID string) durable.V
 
 func growthGraph(tb testing.TB, count, payloadBytes int) (*flow.Graph, flow.Key[string], *atomic.Int64) {
 	tb.Helper()
-	g, err := flow.New("record-growth", "")
+	g, err := pulse.New("record-growth", "")
 	if err != nil {
 		tb.Fatal(err)
 	}
-	input, output := flow.NewKey[flow.Stream[string]]("input"), flow.NewKey[string]("last")
+	input, output := pulse.NewKey[flow.Stream[string]]("input"), pulse.NewKey[string]("last")
 	calls := new(atomic.Int64)
 	payload := strings.Repeat("x", payloadBytes)
-	err = g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+	err = g.Add(pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		calls.Add(1)
 		writer, err := flow.OpenStream(rc, input, flow.WithBuffer(1), flow.WithStreamSource("growth-source", true))
 		if err != nil {
@@ -301,7 +302,7 @@ func growthGraph(tb testing.TB, count, payloadBytes int) (*flow.Graph, flow.Key[
 	if err != nil {
 		tb.Fatal(err)
 	}
-	err = g.Add(flow.NewNode("sink", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+	err = g.Add(pulse.NewNode("sink", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 		calls.Add(1)
 		stream, err := flow.Get(rc, input)
 		if err != nil {
@@ -336,7 +337,7 @@ func growthGraph(tb testing.TB, count, payloadBytes int) (*flow.Graph, flow.Key[
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
 		tb.Fatal(err)
 	}
 	return g, output, calls

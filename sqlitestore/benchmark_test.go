@@ -6,8 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // BenchmarkSQLiteRuntimeRunResume 测量完整 Runtime -> RunRecord ->
@@ -15,16 +16,16 @@ import (
 // 本地开销检查，不是速度承诺；任何持久化或输出错误均使测试失败。
 func BenchmarkSQLiteRuntimeRunResume(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "runs.sqlite")
-	g, err := flow.New("sqlite-cost", "")
+	g, err := pulse.New("sqlite-cost", "")
 	if err != nil {
 		b.Fatal(err)
 	}
-	one, result := flow.NewKey[int]("one"), flow.NewKey[int]("result")
+	one, result := pulse.NewKey[int]("one"), pulse.NewKey[int]("result")
 	calls := 0
-	if err := g.Add(flow.NewNode("first", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error { calls++; return flow.Set(rc, one, 41) })); err != nil {
+	if err := g.Add(pulse.NewNode("first", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error { calls++; return flow.Set(rc, one, 41) })); err != nil {
 		b.Fatal(err)
 	}
-	if err := g.Add(flow.NewNode("second", "", flow.Requires(one), flow.Provides(result), func(rc *flow.RunCtx) error {
+	if err := g.Add(pulse.NewNode("second", "", flow.Requires(one), flow.Provides(result), func(rc *flow.RunCtx) error {
 		calls++
 		v, err := flow.Get(rc, one)
 		if err != nil {
@@ -34,7 +35,7 @@ func BenchmarkSQLiteRuntimeRunResume(b *testing.B) {
 	})); err != nil {
 		b.Fatal(err)
 	}
-	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()

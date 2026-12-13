@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestRegistryRejectionUsesAllowedReason(t *testing.T) {
@@ -23,12 +24,12 @@ func TestRegistryRejectionUsesAllowedReason(t *testing.T) {
 					if fail {
 						return d.Assembly{}, errors.New("assembly failed")
 					}
-					g, err := flow.New("work", "test")
+					g, err := pulse.New("work", "test")
 					if err != nil {
 						return d.Assembly{}, err
 					}
-					err = g.Add(flow.NewNode("node", "", nil, nil, func(*flow.RunCtx) error { t.Error("business ran"); return nil }))
-					return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, err
+					err = g.Add(pulse.NewNode("node", "", nil, nil, func(*flow.RunCtx) error { t.Error("business ran"); return nil }))
+					return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, err
 				}
 				reg := &d.Registry{}
 				if _, err := reg.Register("task", "v1", factory); err != nil {

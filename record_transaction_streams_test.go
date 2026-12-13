@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func transactionStreamState() (*runState, *transactionSession) {

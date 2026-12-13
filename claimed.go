@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // ClaimedSession 是调用方拥有的、已获取的 Session，并带有明确且不可变的 RunID 绑定。
@@ -78,7 +78,7 @@ func checkpointOrInspectionFailure(err error) (failed bool) {
 			failed = true
 		}
 	}()
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	failed = errors.As(err, &checkpoint)
 	returned = true
 	return failed

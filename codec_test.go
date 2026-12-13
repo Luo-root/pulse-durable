@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -127,10 +128,10 @@ func TestEmptyCodecEncodingRoundTripsConfirmedValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := testGraph(t, "empty-encoding")
-	key := flow.NewKey[empty]("result")
+	key := pulse.NewKey[empty]("result")
 	var calls int
-	testAdd(t, g, flow.NewNode("n", "合法空编码", nil, flow.Provides(key), func(rc *flow.RunCtx) error { calls++; return flow.Set(rc, key, empty{}) }))
-	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+	testAdd(t, g, pulse.NewNode("n", "合法空编码", nil, flow.Provides(key), func(rc *flow.RunCtx) error { calls++; return flow.Set(rc, key, empty{}) }))
+	if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
 	store := NewMemoryStore()
@@ -214,7 +215,7 @@ func TestCodecInvalidDecodedValuesAreNotErrorCauses(t *testing.T) {
 func TestCodecRuntimeErrorsRetainCauseAndStop(t *testing.T) {
 	for _, mode := range []string{"encode-input", "encode-commit", "decode-commit", "decode-resume"} {
 		t.Run(mode, func(t *testing.T) {
-			cause := &codecCauseError{cause: errors.Join(errors.New("codec sentinel"), pulseerrors.ErrSkipped)}
+			cause := &codecCauseError{cause: errors.Join(errors.New("codec sentinel"), fault.ErrSkipped)}
 			var encodeFail, decodeFail atomic.Bool
 			codec := codecFunc{typeOf: reflect.TypeFor[int](), id: "cause/int", ver: "1",
 				encodeFn: func(any) ([]byte, error) {
@@ -236,11 +237,11 @@ func TestCodecRuntimeErrorsRetainCauseAndStop(t *testing.T) {
 			store := NewMemoryStore()
 			rt := testRuntime(t, store, codecs)
 			g := testGraph(t, "codec-cause")
-			input, output := flow.NewKey[int]("input"), flow.NewKey[int]("output")
+			input, output := pulse.NewKey[int]("input"), pulse.NewKey[int]("output")
 			var in flow.Inputs
 			requires := flow.Requires[int]()
 			if mode == "encode-input" {
-				if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+				if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
 					t.Fatal(err)
 				}
 				if err := flow.Seed(&in, input, 7); err != nil {
@@ -249,11 +250,11 @@ func TestCodecRuntimeErrorsRetainCauseAndStop(t *testing.T) {
 				requires = flow.Requires(input)
 			}
 			var body, downstream atomic.Int32
-			testAdd(t, g, flow.NewNode("source", "", requires, flow.Provides(output), func(rc *flow.RunCtx) error {
+			testAdd(t, g, pulse.NewNode("source", "", requires, flow.Provides(output), func(rc *flow.RunCtx) error {
 				body.Add(1)
 				return flow.Set(rc, output, 7)
 			}))
-			testAdd(t, g, flow.NewNode("downstream", "", flow.Requires(output), nil, func(*flow.RunCtx) error {
+			testAdd(t, g, pulse.NewNode("downstream", "", flow.Requires(output), nil, func(*flow.RunCtx) error {
 				downstream.Add(1)
 				return nil
 			}))
@@ -271,7 +272,7 @@ func TestCodecRuntimeErrorsRetainCauseAndStop(t *testing.T) {
 				_, err = rt.Run(context.Background(), g, in, testOptions("run"))
 			}
 			checkCodecCause(t, err, cause)
-			var checkpoint *pulseerrors.CheckpointError
+			var checkpoint *fault.CheckpointError
 			if !errors.As(err, &checkpoint) {
 				t.Fatalf("codec operation was not a checkpoint failure: %v", err)
 			}
@@ -358,11 +359,11 @@ func TestJSONRejectsInvalidUTF8IncludingFieldsAndMapKeys(t *testing.T) {
 
 func TestInvalidStringInputsDoNotAcquireMatchingFingerprint(t *testing.T) {
 	g := testGraph(t, "string-input")
-	input := flow.NewKey[string]("input")
-	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+	input := pulse.NewKey[string]("input")
+	if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, g, flow.NewNode("n", "输入指纹不能改写字节", flow.Requires(input), nil, nil))
+	testAdd(t, g, pulse.NewNode("n", "输入指纹不能改写字节", flow.Requires(input), nil, nil))
 	store := NewMemoryStore()
 	runtime := testRuntime(t, store, NewCodecs())
 	for _, b := range []byte{0xff, 0xfe} {
@@ -393,15 +394,15 @@ func TestCustomCodecPreservesArbitraryStringBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := testGraph(t, "raw-string")
-	input, output := flow.NewKey[string]("input"), flow.NewKey[string]("output")
-	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+	input, output := pulse.NewKey[string]("input"), pulse.NewKey[string]("output")
+	if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
 		t.Fatal(err)
 	}
 	var calls int
-	testAdd(t, g, flow.NewNode("n", "自定义编码保留任意字节", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("n", "自定义编码保留任意字节", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 		calls++
 		v, err := flow.Get(rc, input)
 		if err != nil {
@@ -453,12 +454,12 @@ func TestDynamicChannelValuesRejectedBeforeInputSave(t *testing.T) {
 				t.Fatal(err)
 			}
 			g := testGraph(t, "graph")
-			input := flow.NewKey[any]("input")
-			if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+			input := pulse.NewKey[any]("input")
+			if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
 				t.Fatal(err)
 			}
 			var calls atomic.Int32
-			testAdd(t, g, flow.NewNode("work", "", flow.Requires(input), nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
+			testAdd(t, g, pulse.NewNode("work", "", flow.Requires(input), nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
 			var in flow.Inputs
 			if err := flow.Seed(&in, input, value); err != nil {
 				t.Fatal(err)
@@ -517,15 +518,15 @@ func TestCustomCodecCycleRunResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := testGraph(t, "graph")
-	key := flow.NewKey[*object]("object")
+	key := pulse.NewKey[*object]("object")
 	var calls atomic.Int32
-	testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		calls.Add(1)
 		o := &object{}
 		o.Payload = o
 		return flow.Set(rc, key, o)
 	}))
-	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
 	rt := testRuntime(t, NewMemoryStore(), codecs)
@@ -547,7 +548,7 @@ func TestBusinessContextErrorsExhaustRootWithoutHostCancellation(t *testing.T) {
 		t.Run(businessErr.Error(), func(t *testing.T) {
 			g := testGraph(t, "graph")
 			var calls atomic.Int32
-			testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return businessErr }))
+			testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return businessErr }))
 			store := NewMemoryStore()
 			rt := testRuntime(t, store, NewCodecs())
 			if _, err := rt.Run(context.Background(), g, flow.Inputs{}, testOptions("run")); !errors.Is(err, businessErr) {

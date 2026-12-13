@@ -1,7 +1,7 @@
 package durable
 
 import (
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	"reflect"
 	"testing"
 )

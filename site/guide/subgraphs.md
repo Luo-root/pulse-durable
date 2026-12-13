@@ -46,10 +46,11 @@ import (
 	"log"
 	"sync/atomic"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
@@ -69,22 +70,22 @@ func newRuntime() (*durable.Runtime, error) {
 func buildGraph(interrupt context.CancelFunc, calls *[2]atomic.Int32) (
 	graph *flow.Graph, inputs flow.Inputs, output flow.Key[int], err error,
 ) {
-	input := flow.NewKey[int]("input")
-	output = flow.NewKey[int]("output")
-	source := flow.NewKey[int]("source")
-	prepared := flow.NewKey[int]("prepared")
-	result := flow.NewKey[int]("result")
-	child, err := flow.New("child", "Prepare and finish")
+	input := pulse.NewKey[int]("input")
+	output = pulse.NewKey[int]("output")
+	source := pulse.NewKey[int]("source")
+	prepared := pulse.NewKey[int]("prepared")
+	result := pulse.NewKey[int]("result")
+	child, err := pulse.New("child", "Prepare and finish")
 	if err != nil {
 		return
 	}
-	if err = child.DeclareInput(flow.NewPort(source)); err != nil {
+	if err = child.DeclareInput(pulse.NewPort(source)); err != nil {
 		return
 	}
-	if err = child.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err = child.DeclareOutput(pulse.NewPort(result)); err != nil {
 		return
 	}
-	if err = child.Add(flow.NewNode("prepare", "Prepare",
+	if err = child.Add(pulse.NewNode("prepare", "Prepare",
 		flow.Requires(source), flow.Provides(prepared),
 		func(rc *flow.RunCtx) error {
 			calls[0].Add(1)
@@ -96,7 +97,7 @@ func buildGraph(interrupt context.CancelFunc, calls *[2]atomic.Int32) (
 		})); err != nil {
 		return
 	}
-	if err = child.Add(flow.NewNode("finish", "Finish",
+	if err = child.Add(pulse.NewNode("finish", "Finish",
 		flow.Requires(prepared), flow.Provides(result),
 		func(rc *flow.RunCtx) error {
 			calls[1].Add(1)
@@ -112,14 +113,14 @@ func buildGraph(interrupt context.CancelFunc, calls *[2]atomic.Int32) (
 		})); err != nil {
 		return
 	}
-	graph, err = flow.New("parent", "Mount a child graph")
+	graph, err = pulse.New("parent", "Mount a child graph")
 	if err != nil {
 		return
 	}
-	if err = graph.DeclareInput(flow.NewPort(input)); err != nil {
+	if err = graph.DeclareInput(pulse.NewPort(input)); err != nil {
 		return
 	}
-	if err = graph.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err = graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 		return
 	}
 	if err = flow.Sub(graph, "process", "Process input", []flow.SubBind{
@@ -146,7 +147,7 @@ func run() error {
 	}
 	options := durable.RunOptions{RunID: "subgraph-demo-001", Version: "subgraph/1"}
 	_, err = runtime.Run(ctx, graph, inputs, options)
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	if errors.As(err, &checkpoint) {
 		return err
 	}

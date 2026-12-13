@@ -5,7 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestRecordTransactionScopeAndNodeBatch(t *testing.T) {
@@ -242,9 +243,9 @@ func TestRecordTransactionRuntimeNodeConfirmationAtomic(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			store := &evolutionStore{Store: NewMemoryStore()}
 			g := testGraph(t, "atomic")
-			key := flow.NewKey[int]("out")
-			testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 7) }))
-			if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+			key := pulse.NewKey[int]("out")
+			testAdd(t, g, pulse.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 7) }))
+			if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 				t.Fatal(err)
 			}
 			observed := false

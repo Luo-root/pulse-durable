@@ -9,24 +9,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func preparationFixture(t *testing.T) (*flow.Graph, flow.Key[[]byte], *flow.Registry) {
 	t.Helper()
-	g, err := flow.New("preparation", "safe preparation")
+	g, err := pulse.New("preparation", "safe preparation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := flow.NewKey[[]byte]("input")
-	if err = g.DeclareInput(flow.NewPort(k)); err != nil {
+	k := pulse.NewKey[[]byte]("input")
+	if err = g.DeclareInput(pulse.NewPort(k)); err != nil {
 		t.Fatal(err)
 	}
-	if err = g.Add(flow.NewNode("sink", "must never start", flow.Requires(k), nil, func(*flow.RunCtx) error { t.Error("business executed during preparation"); return nil })); err != nil {
+	if err = g.Add(pulse.NewNode("sink", "must never start", flow.Requires(k), nil, func(*flow.RunCtx) error { t.Error("business executed during preparation"); return nil })); err != nil {
 		t.Fatal(err)
 	}
-	keys := flow.NewRegistry()
+	keys := pulse.NewRegistry()
 	if err = flow.RegisterKey(keys, k); err != nil {
 		t.Fatal(err)
 	}
@@ -96,16 +97,16 @@ func TestDecodeRejectsCorruptionAndMissing(t *testing.T) {
 			t.Fatalf("accepted bad payload %s", payload)
 		}
 	}
-	if _, err := durable.DecodeInputs(context.Background(), g, c, flow.NewRegistry(), p.Payload); err == nil {
+	if _, err := durable.DecodeInputs(context.Background(), g, c, pulse.NewRegistry(), p.Payload); err == nil {
 		t.Fatal("accepted missing keys")
 	}
 }
 func TestPreparationManagedStreamAndDirectStreamRejection(t *testing.T) {
-	g, err := flow.New("managed-prep", "managed sources remain local graph code")
+	g, err := pulse.New("managed-prep", "managed sources remain local graph code")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := flow.NewKey[flow.Stream[int]]("numbers")
+	k := pulse.NewKey[flow.Stream[int]]("numbers")
 	if err = flow.ProduceStream(g, "source", "source", k, func(*flow.RunCtx, *flow.StreamWriter[int]) error { t.Error("source ran"); return nil }, flow.WithBuffer(2), flow.WithStreamSource("numbers/v1", true)); err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +116,11 @@ func TestPreparationManagedStreamAndDirectStreamRejection(t *testing.T) {
 	if _, err = durable.Prepare(context.Background(), g, flow.Inputs{}, durable.NewCodecs()); err != nil {
 		t.Fatal(err)
 	}
-	external, err := flow.New("external-prep", "no external endpoint")
+	external, err := pulse.New("external-prep", "no external endpoint")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = external.DeclareInput(flow.NewPort(k)); err != nil {
+	if err = external.DeclareInput(pulse.NewPort(k)); err != nil {
 		t.Fatal(err)
 	}
 	var in flow.Inputs

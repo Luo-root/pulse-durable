@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
 	"github.com/Luo-root/pulse-durable/distributed/worker"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 数据库真实提交后，此传输边界包装器才丢弃一次
@@ -106,11 +107,11 @@ func TestPostgresWorker500MessagesUnknownResponseRecovery(t *testing.T) {
 	}()
 	var calls atomic.Int32
 	factory := func() (d.Assembly, error) {
-		g, e := flow.New("pg-worker-500", "")
+		g, e := pulse.New("pg-worker-500", "")
 		if e != nil {
 			return d.Assembly{}, e
 		}
-		key := flow.NewKey[flow.Stream[int]]("numbers")
+		key := pulse.NewKey[flow.Stream[int]]("numbers")
 		e = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 			for i := int(w.Position().Sequence) + 1; i <= 500; i++ {
 				if e := w.SendAt(i, i); e != nil {
@@ -123,7 +124,7 @@ func TestPostgresWorker500MessagesUnknownResponseRecovery(t *testing.T) {
 			return d.Assembly{}, e
 		}
 		e = flow.ConsumeStream(g, "sink", "", key, func(rc *flow.RunCtx, v int) error { calls.Add(1); return flow.SetMessageState(rc, "last", v) }, flow.WithMessageHandling(flow.WithMessageRetry(1, 0)))
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, e
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, e
 	}
 	registry := &d.Registry{}
 	if _, e := registry.Register("worker500", "v1", factory); e != nil {

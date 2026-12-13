@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 const panicNilModeEnv = "PULSE_DURABLE_PANICNIL_MODE"
@@ -155,11 +156,11 @@ func TestPanicNilBeforeStart(t *testing.T) {
 			store := NewMemoryStore()
 			g := testGraph(t, "before-start-panicnil")
 			var body atomic.Int32
-			testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+			testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
 			opts := testOptions("run")
 			opts.BeforeStart = func(*flow.Execution) error {
 				if failure == "skip" {
-					panic(pulseerrors.ErrSkipped)
+					panic(fault.ErrSkipped)
 				}
 				panic(nil)
 			}
@@ -167,7 +168,7 @@ func TestPanicNilBeforeStart(t *testing.T) {
 			if err == nil || execution == nil || execution.Snapshot().Graph.Status != flow.GraphStatusPending || body.Load() != 0 {
 				t.Fatalf("BeforeStart panic entered business: execution=%v body=%d err=%v", execution != nil, body.Load(), err)
 			}
-			if failure == "skip" && !errors.Is(err, pulseerrors.ErrSkipped) {
+			if failure == "skip" && !errors.Is(err, fault.ErrSkipped) {
 				t.Fatal("callback panic lost its error cause")
 			}
 			// 新运行时必须能获取并继续已初始化的运行。

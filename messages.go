@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"reflect"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func (s *runState) processingAttempt(scope, parent, node string, site flow.Site) error {

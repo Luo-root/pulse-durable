@@ -27,8 +27,9 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
@@ -42,19 +43,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := flow.NewKey[int]("input")
-	output := flow.NewKey[int]("output")
-	graph, err := flow.New("quickstart", "Add one")
+	input := pulse.NewKey[int]("input")
+	output := pulse.NewKey[int]("output")
+	graph, err := pulse.New("quickstart", "Add one")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(flow.NewNode("add", "Add one",
+	if err := graph.Add(pulse.NewNode("add", "Add one",
 		flow.Requires(input), flow.Provides(output),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, input)
@@ -89,10 +90,10 @@ func run() error {
 The program performs these steps:
 
 1. Create a `Runtime` with a Store and a codec registry. `NewCodecs` already includes the `int` used here.
-2. Declare the graph input `input` and outlet `output`. The node declares what it reads and produces using `Requires` and `Provides`.
-3. Supply external input `41` with `Seed`. The node reads it with `Get` and supplies output `42` with `Set`.
+2. Create the graph with `pulse.New` and declare its input `input` and outlet `output`. Pass `flow.Requires` and `flow.Provides` to `pulse.NewNode` to declare the keys it reads and writes.
+3. Supply external input `41` with `flow.Seed`. The node reads it with `flow.Get` and writes `42` with `flow.Set`.
 4. Create a run with a nonempty `RunID` and business `Version`. `Run` blocks until this execution finishes.
-5. Check the run error, then read this execution's declared outlet with `ReadOutput`.
+5. Check the run error, then read this execution's declared outlet with `flow.ReadOutput`.
 
 ## 3. Run and check the result
 

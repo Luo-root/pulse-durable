@@ -6,8 +6,9 @@ import (
 	"os/exec"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type exitStore struct {
@@ -54,11 +55,11 @@ func (s *exitSession) Apply(ctx context.Context, b durable.ChangeBatch) (durable
 }
 func processGraph(t *testing.T, total *int) *flow.Graph {
 	t.Helper()
-	g, err := flow.New("exit-stream", "")
+	g, err := pulse.New("exit-stream", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := flow.NewKey[flow.Stream[int]]("values")
+	k := pulse.NewKey[flow.Stream[int]]("values")
 	err = flow.ProduceStream(g, "source", "", k, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= 10; i++ {
 			if err := w.SendAt(i, i); err != nil {

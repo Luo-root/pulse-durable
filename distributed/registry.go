@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // Assembly 是本地代码，绝不序列化。Keys 注册带类型的根输入键。

@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // scopeBindingState 构造已有确认成果但挂载尝试仍活跃的子图，避免通过业务重跑
@@ -19,18 +20,18 @@ import (
 func scopeBindingState(t *testing.T) (*runState, *transactionSession, flow.CheckpointChild) {
 	t.Helper()
 	parent, child := testGraph(t, "binding-parent"), testGraph(t, "binding-child")
-	parentInput, childInput := flow.NewKey[int]("parent-input"), flow.NewKey[int]("child-input")
-	fixed, output := flow.NewKey[int]("fixed"), flow.NewKey[int]("output")
-	if err := parent.DeclareInput(flow.NewPort(parentInput)); err != nil {
+	parentInput, childInput := pulse.NewKey[int]("parent-input"), pulse.NewKey[int]("child-input")
+	fixed, output := pulse.NewKey[int]("fixed"), pulse.NewKey[int]("output")
+	if err := parent.DeclareInput(pulse.NewPort(parentInput)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareInput(flow.NewPort(childInput), flow.NewPort(fixed)); err != nil {
+	if err := child.DeclareInput(pulse.NewPort(childInput), pulse.NewPort(fixed)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, child, flow.NewNode("work", "", flow.Requires(childInput, fixed), flow.Provides(output), nil))
-	stream := flow.NewKey[flow.Stream[int]]("stream")
-	testAdd(t, child, flow.NewNode("source", "", nil, flow.Provides(stream), nil))
-	testAdd(t, child, flow.NewNode("consume", "", flow.Requires(stream), nil, nil))
+	testAdd(t, child, pulse.NewNode("work", "", flow.Requires(childInput, fixed), flow.Provides(output), nil))
+	stream := pulse.NewKey[flow.Stream[int]]("stream")
+	testAdd(t, child, pulse.NewNode("source", "", nil, flow.Provides(stream), nil))
+	testAdd(t, child, pulse.NewNode("consume", "", flow.Requires(stream), nil, nil))
 	if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.In(parentInput, childInput), flow.Fix(fixed, 11)}, child); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,7 @@ func TestScopeBindingPreservesFailedSource(t *testing.T) {
 	state.record.Attempts[failed] = AttemptRecord{Parent: req.Attempt, NodeID: "source", Index: 1, Limit: 1, State: AttemptFailed}
 	before := cloneRecord(state.record)
 	records, err := state.openChild(t.Context(), req)
-	var failure *pulseerrors.CheckpointScopeFailure
+	var failure *fault.CheckpointScopeFailure
 	if !errors.As(err, &failure) || failure.Scope != req.Attempt || errors.Is(err, ErrConflict) || records != nil {
 		t.Fatalf("failed source lost its scope failure classification: records=%v err=%v", records, err)
 	}

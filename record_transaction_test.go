@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	"github.com/Luo-root/pulse/fault"
 )
 
 type transactionSession struct {
@@ -296,7 +296,7 @@ func TestRecordTransactionGuardsAndNilAttemptMap(t *testing.T) {
 				t.Fatal("guard accepted transaction")
 			}
 			if mode == "canceled" {
-				var notStarted *pulseerrors.CheckpointNotStarted
+				var notStarted *fault.CheckpointNotStarted
 				if !errors.As(err, &notStarted) || s.stoppedError() != nil {
 					t.Fatalf("cancellation lost pre-operation semantics: %v", err)
 				}

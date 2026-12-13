@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -50,12 +51,12 @@ func ExampleRuntime_Run_observation() {
 	if err != nil {
 		panic(err)
 	}
-	g, err := flow.New("observed-retry", "自动记录真实重试")
+	g, err := pulse.New("observed-retry", "自动记录真实重试")
 	if err != nil {
 		panic(err)
 	}
 	calls := 0
-	if err := g.Add(flow.NewNode("work", "失败一次后成功", nil, nil, func(*flow.RunCtx) error {
+	if err := g.Add(pulse.NewNode("work", "失败一次后成功", nil, nil, func(*flow.RunCtx) error {
 		calls++
 		if calls == 1 {
 			return errors.New("temporary business failure")

@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 保留真实 Save 参数，而非 cloneRecord 副本：此处克隆会
@@ -101,14 +102,14 @@ func TestEvolutionSaveHistorySurvivesCallerMutationAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := testGraph(t, "history")
-	first, final := flow.NewKey[[]int]("first"), flow.NewKey[[]int]("final")
+	first, final := pulse.NewKey[[]int]("first"), pulse.NewKey[[]int]("final")
 	caller := []int{11, 12}
 	var calls [2]atomic.Int32
-	testAdd(t, g, flow.NewNode("first", "", nil, flow.Provides(first), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("first", "", nil, flow.Provides(first), func(rc *flow.RunCtx) error {
 		calls[0].Add(1)
 		return flow.Set(rc, first, caller)
 	}))
-	testAdd(t, g, flow.NewNode("final", "", flow.Requires(first), flow.Provides(final), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("final", "", flow.Requires(first), flow.Provides(final), func(rc *flow.RunCtx) error {
 		calls[1].Add(1)
 		v, err := flow.Get(rc, first)
 		if err != nil {
@@ -116,7 +117,7 @@ func TestEvolutionSaveHistorySurvivesCallerMutationAndResume(t *testing.T) {
 		}
 		return flow.Set(rc, final, append([]int(nil), v...))
 	}))
-	if err := g.DeclareOutput(flow.NewPort(final)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(final)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := testRuntime(t, store, codecs).Run(t.Context(), g, flow.Inputs{}, testOptions("history")); err != nil {
@@ -250,13 +251,13 @@ func TestEvolutionNestedSiblingAndRetryBudgetAcrossUncertainSaves(t *testing.T) 
 		return nil
 	}
 	leaf := testGraph(t, "leaf")
-	good := flow.NewKey[int]("good")
+	good := pulse.NewKey[int]("good")
 	var goodCalls, badCalls atomic.Int32
-	testAdd(t, leaf, flow.NewNode("good", "", nil, flow.Provides(good), func(rc *flow.RunCtx) error {
+	testAdd(t, leaf, pulse.NewNode("good", "", nil, flow.Provides(good), func(rc *flow.RunCtx) error {
 		goodCalls.Add(1)
 		return flow.Set(rc, good, 17)
 	}))
-	testAdd(t, leaf, flow.NewNode("bad", "", nil, nil, func(rc *flow.RunCtx) error {
+	testAdd(t, leaf, pulse.NewNode("bad", "", nil, nil, func(rc *flow.RunCtx) error {
 		if err := rc.WaitStream(func(ctx context.Context) error {
 			select {
 			case <-goodSaved:
@@ -270,15 +271,15 @@ func TestEvolutionNestedSiblingAndRetryBudgetAcrossUncertainSaves(t *testing.T) 
 		badCalls.Add(1)
 		return errors.New("business failure")
 	}, flow.Retry(3, 0)))
-	if err := leaf.DeclareOutput(flow.NewPort(good)); err != nil {
+	if err := leaf.DeclareOutput(pulse.NewPort(good)); err != nil {
 		t.Fatal(err)
 	}
 	middle, root := testGraph(t, "middle"), testGraph(t, "root")
-	middleOut, rootOut := flow.NewKey[int]("middle-out"), flow.NewKey[int]("root-out")
+	middleOut, rootOut := pulse.NewKey[int]("middle-out"), pulse.NewKey[int]("root-out")
 	if err := flow.Sub(middle, "inner", "", []flow.SubBind{flow.Out(good, middleOut)}, leaf); err != nil {
 		t.Fatal(err)
 	}
-	if err := middle.DeclareOutput(flow.NewPort(middleOut)); err != nil {
+	if err := middle.DeclareOutput(pulse.NewPort(middleOut)); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.Sub(root, "outer", "", []flow.SubBind{flow.Out(middleOut, rootOut)}, middle); err != nil {

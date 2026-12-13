@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/recordio"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // fullSnapshotObserver 是隔离的测试参考，用于衡量旧物理开销：
@@ -84,13 +85,13 @@ func TestSQLiteRuntime500AndStorageGrowth(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			g, e := flow.New("sum", "")
+			g, e := pulse.New("sum", "")
 			if e != nil {
 				t.Fatal(e)
 			}
-			input := flow.NewKey[flow.Stream[int]]("input")
+			input := pulse.NewKey[flow.Stream[int]]("input")
 			calls := 0
-			if e = g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+			if e = g.Add(pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 				w, e := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("integers", true))
 				if e != nil {
 					return e
@@ -104,7 +105,7 @@ func TestSQLiteRuntime500AndStorageGrowth(t *testing.T) {
 			})); e != nil {
 				t.Fatal(e)
 			}
-			if e = g.Add(flow.NewNode("consumer", "", flow.Requires(input), nil, func(rc *flow.RunCtx) error {
+			if e = g.Add(pulse.NewNode("consumer", "", flow.Requires(input), nil, func(rc *flow.RunCtx) error {
 				stream, e := flow.Get(rc, input)
 				if e != nil {
 					return e

@@ -31,9 +31,10 @@ import (
 	"log"
 	"os"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
@@ -56,20 +57,20 @@ func execute(mode string) error {
 	if err != nil {
 		return err
 	}
-	input := flow.NewKey[int]("input")
-	prepared := flow.NewKey[int]("prepared")
-	output := flow.NewKey[int]("output")
-	graph, err := flow.New("process-recovery", "Recover after process exit")
+	input := pulse.NewKey[int]("input")
+	prepared := pulse.NewKey[int]("prepared")
+	output := pulse.NewKey[int]("output")
+	graph, err := pulse.New("process-recovery", "Recover after process exit")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(flow.NewNode("upstream", "Prepare input",
+	if err := graph.Add(pulse.NewNode("upstream", "Prepare input",
 		flow.Requires(input), flow.Provides(prepared),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, input)
@@ -81,7 +82,7 @@ func execute(mode string) error {
 		})); err != nil {
 		return err
 	}
-	if err := graph.Add(flow.NewNode("downstream", "Add one",
+	if err := graph.Add(pulse.NewNode("downstream", "Add one",
 		flow.Requires(prepared), flow.Provides(output),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, prepared)

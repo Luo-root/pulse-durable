@@ -1,6 +1,6 @@
 # Installation
 
-Pulse Durable requires Go 1.26 or later. This page lists downloadable development dependencies and shows how to use the current source. For tagged releases, see [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases).
+Pulse Durable requires Go 1.26 or later. This page shows how to run the current source examples. For released versions, follow the documentation at the corresponding tag. [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)
 
 ## 1. Check prerequisites
 
@@ -12,7 +12,7 @@ Expect `go1.26.0` or later. Downloads need a Go module proxy or GitHub; check co
 
 ## 2. Use matching source checkouts
 
-The current tutorials build workflows with `github.com/Luo-root/pulse/core/flow`. Put matching Pulse and Durable checkouts in the same parent directory as the example, named `pulse` and `pulse-durable`. With an existing workspace, add the same directories using `go work use`.
+Put the Pulse and Durable checkouts alongside the example, in directories named `pulse` and `pulse-durable`. Durable's root `go.mod` pins Pulse to `v0.5.3-0.20261212135431-a1382a5eaf95`, which corresponds to commit `a1382a5eaf95`. With an existing workspace, add the same directories using `go work use`. [Root module dependencies](https://github.com/Luo-root/pulse-durable/blob/main/go.mod)
 
 ```sh
 mkdir durable-quickstart
@@ -45,7 +45,7 @@ The SQLite, PostgreSQL, and Distributed tutorials also add their respective subm
 
 ### Migrating existing runs
 
-Test `Resume` on a copy of the old records with the same business version, inputs, and codecs. For keys that reference types from the original Pulse root package, such as `Payload[pulse.Site]`, `Resume` and `ResumeClaimed` reconstruct the original fingerprint of the entire graph when the current fingerprint differs. A match preserves the record's `Definition`, root scope, and revision chain on subsequent commits. Unknown definitions and changes to wiring, business version, inputs, or codec identity still return `ErrConflict`.
+Current code uses `Payload[flow.Site]`. Earlier declarations may use `Payload[pulse.Site]`. Preserve type labels in existing records and YAML because identity checks depend on them. Test `Resume` on a copy of the old records with the same business version, inputs, and codecs. When the current fingerprint differs, `Resume` and `ResumeClaimed` reconstruct the original fingerprint of the entire graph using known type moves. A match preserves the record's `Definition`, root scope, and revision chain on subsequent commits. Unknown definitions and changes to wiring, business version, inputs, or codec identity still return `ErrConflict`.
 
 `Inspect`, `Prepare`, and new runs use the current definition. For rollback, select the binary and configuration matching the record's original definition and verify that the target binary can read it. Distributed tasks require the exact route recorded at submission. Keep workers for the original routes available until those tasks finish. [Old-record verification #163](https://github.com/Luo-root/pulse-durable/issues/163)
 
@@ -57,24 +57,7 @@ Install Durable v0.1.0 in a standalone Go module and use the documentation and e
 go get github.com/Luo-root/pulse-durable@v0.1.0
 ```
 
-### Earlier development versions
-
-These published development commits reproduce the earlier root module combination.
-
-```sh
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
-```
-
-Use the earlier submodule development versions in a separate project with their original dependencies and the examples at the corresponding commits.
-
-```sh
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
-go get github.com/Luo-root/pulse-durable/sqlitestore@v0.1.1-0.20261108164227-4babad07420f
-go get github.com/Luo-root/pulse-durable/postgresstore@v0.1.1-0.20261108164227-4babad07420f
-go get github.com/Luo-root/pulse-durable/distributed@v0.0.0-20261108164227-4babad07420f
-```
-
-The root module and submodules release independently. See [SQLite](sqlite.md), [PostgreSQL](postgresql.md), and the [distributed entry point](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README.md) for current usage.
+The root module and submodules release independently. To reproduce an earlier development build, use the dependencies and examples at the corresponding commit. [Earlier installation guide](https://github.com/Luo-root/pulse-durable/blob/5ebc1410845a04e5327047d28e568b0f11ed267b/site/en/guide/installation.md) · [SQLite](sqlite.md) · [PostgreSQL](postgresql.md) · [Distributed](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README_en.md)
 
 ## 3. Inspect dependencies
 
@@ -105,14 +88,17 @@ Restore previous environment settings afterward.
 
 ## 4. Choose imports
 
-This is an import fragment, not a complete program:
+Create objects with `pulse.New`, `pulse.NewNode`, `pulse.NewKey`, `pulse.NewPort`, and `pulse.NewRegistry`. Use `flow` for workflow types, node access, and execution, and `durable` for persistence and recovery. The quick start imports these three packages.
 
 ```go
 import (
+    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
-    flow "github.com/Luo-root/pulse/core/flow"
+    "github.com/Luo-root/pulse/flow"
 )
 ```
+
+Import `github.com/Luo-root/pulse/fault` when inspecting shared errors such as `*fault.CheckpointError`. Use `durable.ErrConflict` for Durable run conflicts. [Error handling](../reference/errors.md)
 
 Use `durable.NewMemoryStore()` for in-process examples, `filestore` or [SQLite](sqlite.md) for local persistence, and [PostgreSQL](postgresql.md) for database storage.
 

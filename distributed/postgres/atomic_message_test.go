@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type batchCaptureStore struct {
@@ -61,14 +62,14 @@ type editEnvelope struct {
 func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 	c, admin, ns := integration(t)
 	ctx := context.Background()
-	g, e := flow.New("atomic-pg", "")
+	g, e := pulse.New("atomic-pg", "")
 	if e != nil {
 		t.Fatal(e)
 	}
 	finished := make(chan struct{})
-	input := flow.NewKey[flow.Stream[int]]("input")
-	left := flow.NewKey[flow.Stream[int]]("left")
-	right := flow.NewKey[flow.Stream[int]]("right")
+	input := pulse.NewKey[flow.Stream[int]]("input")
+	left := pulse.NewKey[flow.Stream[int]]("left")
+	right := pulse.NewKey[flow.Stream[int]]("right")
 	e = flow.ProduceStream(g, "source", "", input, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := 1; i <= 2; i++ {
 			if e := w.SendAt(i, i); e != nil {
@@ -80,7 +81,7 @@ func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	e = g.Add(flow.NewNode("process", "", flow.Requires(input), flow.Deps(flow.Provides(left), flow.Provides(right)), func(rc *flow.RunCtx) error {
+	e = g.Add(pulse.NewNode("process", "", flow.Requires(input), flow.Deps(flow.Provides(left), flow.Provides(right)), func(rc *flow.RunCtx) error {
 		defer close(finished)
 		l, e := flow.OpenStream(rc, left, flow.WithBuffer(4), flow.WithStreamSource("atomic/left", true))
 		if e != nil {
@@ -120,7 +121,7 @@ func TestPostgresAtomicStateDeleteAndTwoOutputs(t *testing.T) {
 	}
 	for i, key := range []flow.Key[flow.Stream[int]]{left, right} {
 		key := key
-		e = g.Add(flow.NewNode(fmt.Sprint("sink", i), "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		e = g.Add(pulse.NewNode(fmt.Sprint("sink", i), "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 			<-finished
 			stream, e := flow.Get(rc, key)
 			if e != nil {

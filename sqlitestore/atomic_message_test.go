@@ -10,8 +10,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 夹具是真实双输出 Runtime 图。仅修改公开类型化线格式：
@@ -19,15 +20,15 @@ import (
 // 不同输出键和源身份不是同一组的两个名称。
 func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatch, int) {
 	t.Helper()
-	g, e := flow.New("atomic-two-output", "")
+	g, e := pulse.New("atomic-two-output", "")
 	if e != nil {
 		t.Fatal(e)
 	}
 	finished := make(chan struct{})
-	input := flow.NewKey[flow.Stream[int]]("input")
-	left := flow.NewKey[flow.Stream[int]]("left")
-	right := flow.NewKey[flow.Stream[int]]("right")
-	if e = g.Add(flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+	input := pulse.NewKey[flow.Stream[int]]("input")
+	left := pulse.NewKey[flow.Stream[int]]("left")
+	right := pulse.NewKey[flow.Stream[int]]("right")
+	if e = g.Add(pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		w, e := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("atomic-input", true))
 		if e != nil {
 			return e
@@ -41,7 +42,7 @@ func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatc
 	})); e != nil {
 		t.Fatal(e)
 	}
-	if e = g.Add(flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(left), flow.Provides(right)), func(rc *flow.RunCtx) error {
+	if e = g.Add(pulse.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(left), flow.Provides(right)), func(rc *flow.RunCtx) error {
 		defer close(finished)
 		l, e := flow.OpenStream(rc, left, flow.WithBuffer(4), flow.WithStreamSource("atomic-left", true))
 		if e != nil {
@@ -80,7 +81,7 @@ func atomicMessageFixture(t *testing.T) (durable.RunRecord, []durable.ChangeBatc
 	}
 	for _, key := range []flow.Key[flow.Stream[int]]{left, right} {
 		key := key
-		if e = g.Add(flow.NewNode(fmt.Sprint("sink-", key), "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		if e = g.Add(pulse.NewNode(fmt.Sprint("sink-", key), "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 			<-finished
 			stream, e := flow.Get(rc, key)
 			if e != nil {

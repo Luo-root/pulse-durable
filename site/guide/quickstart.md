@@ -27,8 +27,9 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
@@ -42,19 +43,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := flow.NewKey[int]("input")
-	output := flow.NewKey[int]("output")
-	graph, err := flow.New("quickstart", "Add one")
+	input := pulse.NewKey[int]("input")
+	output := pulse.NewKey[int]("output")
+	graph, err := pulse.New("quickstart", "Add one")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(flow.NewNode("add", "Add one",
+	if err := graph.Add(pulse.NewNode("add", "Add one",
 		flow.Requires(input), flow.Provides(output),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, input)
@@ -89,10 +90,10 @@ func run() error {
 程序依次完成以下操作：
 
 1. 创建 `Runtime`，传入存储与类型编码注册表。`NewCodecs` 已包含本例使用的 `int`。
-2. 声明图输入 `input` 和图出口 `output`。节点通过 `Requires`、`Provides` 声明它读取和产生的键。
-3. 用 `Seed` 提供外部输入 `41`。节点的 `Get` 读取输入，`Set` 提供输出 `42`。
+2. 用 `pulse.New` 创建图，声明输入 `input` 和出口 `output`。`pulse.NewNode` 通过 `flow.Requires` 和 `flow.Provides` 声明读写的键。
+3. 用 `flow.Seed` 提供外部输入 `41`。节点调用 `flow.Get` 读取输入，再用 `flow.Set` 写入输出 `42`。
 4. 用非空 `RunID` 与业务 `Version` 创建运行。`Run` 阻塞到本次执行结束。
-5. 检查运行错误，再用 `ReadOutput` 读取本次执行的声明出口。
+5. 检查运行错误，再用 `flow.ReadOutput` 读取本次执行的声明出口。
 
 ## 3. 执行并检查结果
 

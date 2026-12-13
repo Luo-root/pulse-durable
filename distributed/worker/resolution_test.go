@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	d "github.com/Luo-root/pulse-durable/distributed"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // orderedClaim 模拟每个 ID 的永久串行化契约，而非 SQL。

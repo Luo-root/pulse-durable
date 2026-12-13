@@ -9,7 +9,7 @@ import (
 
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 定时器绝不自行推进。每个信号恰好允许一次新轮询；

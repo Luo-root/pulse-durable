@@ -3,8 +3,9 @@ package durable
 import (
 	"context"
 	"fmt"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"io"
 	"reflect"
 	"testing"
@@ -22,10 +23,10 @@ type streamProtocol struct {
 func newStreamProtocol(t *testing.T) streamProtocol {
 	t.Helper()
 	g := testGraph(t, "streams")
-	input, output, value := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output"), flow.NewKey[int]("value")
-	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), func(*flow.RunCtx) error { return nil }))
-	testAdd(t, g, flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(value)), func(*flow.RunCtx) error { return nil }))
-	testAdd(t, g, flow.NewNode("sink", "", flow.Requires(output), nil, func(*flow.RunCtx) error { return nil }))
+	input, output, value := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("output"), pulse.NewKey[int]("value")
+	testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(input), func(*flow.RunCtx) error { return nil }))
+	testAdd(t, g, pulse.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(value)), func(*flow.RunCtx) error { return nil }))
+	testAdd(t, g, pulse.NewNode("sink", "", flow.Requires(output), nil, func(*flow.RunCtx) error { return nil }))
 	def, err := inspectDefinition(g, NewCodecs().snapshot())
 	if err != nil {
 		t.Fatal(err)
@@ -491,12 +492,12 @@ func TestManagedValuesFollowEffectiveRetryOwner(t *testing.T) {
 
 func TestManagedValuesStayWithinValidGraphOwner(t *testing.T) {
 	child := testGraph(t, "value-child")
-	number, result := flow.NewKey[int]("number"), flow.NewKey[int]("result")
-	input := flow.NewKey[flow.Stream[int]]("input")
-	if err := child.DeclareInput(flow.NewPort(number)); err != nil {
+	number, result := pulse.NewKey[int]("number"), pulse.NewKey[int]("result")
+	input := pulse.NewKey[flow.Stream[int]]("input")
+	if err := child.DeclareInput(pulse.NewPort(number)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, child, flow.NewNode("source", "", flow.Requires(number), flow.Provides(input), func(rc *flow.RunCtx) error {
+	testAdd(t, child, pulse.NewNode("source", "", flow.Requires(number), flow.Provides(input), func(rc *flow.RunCtx) error {
 		n, err := flow.Get(rc, number)
 		if err != nil {
 			return err
@@ -507,7 +508,7 @@ func TestManagedValuesStayWithinValidGraphOwner(t *testing.T) {
 		}
 		return writer.Send(n)
 	}))
-	testAdd(t, child, flow.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
+	testAdd(t, child, pulse.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
@@ -583,8 +584,8 @@ func TestMessageSaveUncertaintyRetainsAuthoritativeTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fault := &faultStore{after: true, failure: fmt.Errorf("uncertain: %w", pulseerrors.ErrSkipped), match: func(r RunRecord) bool { return r.Messages[a.Attempt.Scope].State == AttemptConfirmed }}
-	p.s.session = &faultSession{Session: p.s.session, owner: fault}
+	store := &faultStore{after: true, failure: fmt.Errorf("uncertain: %w", fault.ErrSkipped), match: func(r RunRecord) bool { return r.Messages[a.Attempt.Scope].State == AttemptConfirmed }}
+	p.s.session = &faultSession{Session: p.s.session, owner: store}
 	before := cloneRecord(p.s.record)
 	commit := flow.CheckpointMessageCommit{Site: p.site, Scope: before.RootScope, Attempt: a.Attempt.Scope, Inputs: []flow.CheckpointStreamAcknowledgement{{Stream: p.input.Stream.ID, Sequence: 1}},
 		State: []flow.CheckpointState{{Name: "sum", Type: reflect.TypeFor[int](), Value: 1}}, Values: []flow.CheckpointOutput{{Key: p.value, State: flow.SlotStateReady, Value: 42}},
@@ -595,7 +596,7 @@ func TestMessageSaveUncertaintyRetainsAuthoritativeTransaction(t *testing.T) {
 	if !reflect.DeepEqual(before, p.s.record) {
 		t.Fatal("uncertain transaction advanced runtime memory")
 	}
-	if err := p.s.commitMessage(ctx, commit); err == nil || fault.saves.Load() != 1 {
+	if err := p.s.commitMessage(ctx, commit); err == nil || store.saves.Load() != 1 {
 		t.Fatal("uncertain transaction retried")
 	}
 	authoritative, err := p.s.session.Load(ctx)

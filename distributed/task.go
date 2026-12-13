@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 const (

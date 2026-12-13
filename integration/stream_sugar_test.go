@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestManagedSugarRecoveryAcrossProcessExit(t *testing.T) {
@@ -108,11 +109,11 @@ func TestMessageBatchClearsSendAtCursorAcrossProcessExit(t *testing.T) {
 
 func dependencyCursorGraph(t *testing.T, dir string) *flow.Graph {
 	t.Helper()
-	g, err := flow.New("dependency-cursor", "")
+	g, err := pulse.New("dependency-cursor", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, output := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output")
+	input, output := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("output")
 	if err := flow.ProduceStream(g, "source", "", input, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		if writer.Position().Sequence == 0 {
 			return writer.SendAt(1, 1)
@@ -121,7 +122,7 @@ func dependencyCursorGraph(t *testing.T, dir string) *flow.Graph {
 	}, flow.WithStreamSource("input/1", true)); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(flow.NewNode("transform", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+	if err := g.Add(pulse.NewNode("transform", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 		logCall(dir, "transform")
 		writer, err := flow.OpenStream(rc, output, flow.WithBuffer(2), flow.WithStreamSource("output/1", true))
 		if err != nil {
@@ -182,11 +183,11 @@ func TestManagedSugarProcessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := flow.New("sugar-recovery", "单支停止后其它支继续并真实恢复")
+	g, err := pulse.New("sugar-recovery", "单支停止后其它支继续并真实恢复")
 	if err != nil {
 		t.Fatal(err)
 	}
-	numbers, left, right := flow.NewKey[flow.Stream[int]]("numbers"), flow.NewKey[flow.Stream[int]]("left"), flow.NewKey[flow.Stream[int]]("right")
+	numbers, left, right := pulse.NewKey[flow.Stream[int]]("numbers"), pulse.NewKey[flow.Stream[int]]("left"), pulse.NewKey[flow.Stream[int]]("right")
 	if err := flow.ProduceStream(g, "source", "可续读来源", numbers, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		logCall(dir, "source")
 		for value := int(writer.Position().Sequence) + 1; value <= 3; value++ {
@@ -211,7 +212,7 @@ func TestManagedSugarProcessHelper(t *testing.T) {
 				return err
 			}
 			if stop {
-				return pulseerrors.ErrStreamStopped
+				return fault.ErrStreamStopped
 			}
 			return nil
 		}, flow.WithMessageHandling(flow.WithMessageRetry(2, 0))); err != nil {

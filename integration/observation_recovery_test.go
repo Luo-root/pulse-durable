@@ -14,9 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -249,11 +250,11 @@ func TestRetryObservationProcess(t *testing.T) {
 	sink := &observationFileSink{file: file}
 	observer, err := observe.NewRecordObserver(observe.ObserveConfig{Sink: sink, HostID: "host-" + role, TraceID: "trace-" + role})
 	approvalOK(t, err)
-	g, err := flow.New("observation-process", "真实退出后的切面归因")
+	g, err := pulse.New("observation-process", "真实退出后的切面归因")
 	approvalOK(t, err)
-	output := flow.NewKey[int]("output")
-	approvalOK(t, g.DeclareOutput(flow.NewPort(output)))
-	approvalOK(t, g.Add(flow.NewNode("work", "第一次失败、第二次中断", nil, flow.Provides(output), func(rc *flow.RunCtx) error {
+	output := pulse.NewKey[int]("output")
+	approvalOK(t, g.DeclareOutput(pulse.NewPort(output)))
+	approvalOK(t, g.Add(pulse.NewNode("work", "第一次失败、第二次中断", nil, flow.Provides(output), func(rc *flow.RunCtx) error {
 		calls := logCall(dir, "observed-body")
 		if role == "run" && calls == 1 {
 			return errors.New("first attempt failed")

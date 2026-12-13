@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -25,7 +26,7 @@ func TestPersistentRetryLimitMismatchStopsBeforeBusiness(t *testing.T) {
 	var calls atomic.Int32
 	makeGraph := func(limit int) *flow.Graph {
 		g := testGraph(t, "graph")
-		testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return errors.New("failed") }, flow.Retry(limit, 0)))
+		testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return errors.New("failed") }, flow.Retry(limit, 0)))
 		return g
 	}
 	rt := testRuntime(t, store, NewCodecs())
@@ -44,14 +45,14 @@ func TestChildActualInputFingerprintRejectsChangedFixedValue(t *testing.T) {
 	var calls atomic.Int32
 	makeGraph := func(fixed int) *flow.Graph {
 		child := testGraph(t, "child")
-		input, output := flow.NewKey[int]("input"), flow.NewKey[int]("output")
-		if err := child.DeclareInput(flow.NewPort(input)); err != nil {
+		input, output := pulse.NewKey[int]("input"), pulse.NewKey[int]("output")
+		if err := child.DeclareInput(pulse.NewPort(input)); err != nil {
 			t.Fatal(err)
 		}
-		if err := child.DeclareOutput(flow.NewPort(output)); err != nil {
+		if err := child.DeclareOutput(pulse.NewPort(output)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, child, flow.NewNode("work", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+		testAdd(t, child, pulse.NewNode("work", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 			calls.Add(1)
 			v, err := flow.Get(rc, input)
 			if err != nil {
@@ -60,7 +61,7 @@ func TestChildActualInputFingerprintRejectsChangedFixedValue(t *testing.T) {
 			return flow.Set(rc, output, v)
 		}))
 		g := testGraph(t, "parent")
-		parentOut := flow.NewKey[int]("parent-output")
+		parentOut := pulse.NewKey[int]("parent-output")
 		if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Fix(input, fixed), flow.Out(output, parentOut)}, child); err != nil {
 			t.Fatal(err)
 		}
@@ -89,12 +90,12 @@ func TestReliableChildErrorCannotBeSwallowedByParent(t *testing.T) {
 	var calls [3]atomic.Int32
 	child, out := childChain(t, &calls)
 	g := testGraph(t, "parent")
-	bridged := flow.NewKey[int]("bridged")
+	bridged := pulse.NewKey[int]("bridged")
 	if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(out, bridged)}, child,
 		func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { _ = next(rc); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	store := &faultStore{Store: NewMemoryStore(), after: true, failure: pulseerrors.ErrSkipped, match: func(r RunRecord) bool { return recordHasNode(r, "child", "C2") }}
+	store := &faultStore{Store: NewMemoryStore(), after: true, failure: fault.ErrSkipped, match: func(r RunRecord) bool { return recordHasNode(r, "child", "C2") }}
 	rt := testRuntime(t, store, NewCodecs())
 	if _, err := rt.Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 		t.Fatal("parent swallowed reliability failure")
@@ -117,7 +118,7 @@ func TestProtocolRejectsFailedAncestorsAndCommitsNodeRootAtomically(t *testing.T
 	var calls [3]atomic.Int32
 	child, output := childChain(t, &calls)
 	g := testGraph(t, "parent")
-	parentOut := flow.NewKey[int]("bridged")
+	parentOut := pulse.NewKey[int]("bridged")
 	if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(output, parentOut)}, child); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +256,7 @@ func TestAttemptObservationReportsAllocationAndActiveReclamation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	g := testGraph(t, "observed")
-	testAdd(t, g, flow.NewNode("work", "真实桥分支", nil, nil, nil))
+	testAdd(t, g, pulse.NewNode("work", "真实桥分支", nil, nil, nil))
 	definition, err := inspectDefinition(g, NewCodecs().snapshot())
 	if err != nil {
 		t.Fatal(err)

@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type deltaCoordinator struct {
@@ -162,11 +163,11 @@ func TestRequiredCoordinatorRejectsTypedNilBeforeClaim(t *testing.T) {
 func deltaWorkflow(t *testing.T, fn func(*flow.RunCtx) error) (*Worker, *deltaCoordinator) {
 	t.Helper()
 	factory := func() (d.Assembly, error) {
-		g, err := flow.New("delta-worker", "test")
+		g, err := pulse.New("delta-worker", "test")
 		if err != nil {
 			return d.Assembly{}, err
 		}
-		key := flow.NewKey[flow.Stream[int]]("numbers")
+		key := pulse.NewKey[flow.Stream[int]]("numbers")
 		if err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 			if w.Position().Sequence == 0 {
 				if err := w.SendAt(1, 1); err != nil {
@@ -180,7 +181,7 @@ func deltaWorkflow(t *testing.T, fn func(*flow.RunCtx) error) (*Worker, *deltaCo
 		if err = flow.ConsumeStream(g, "sink", "", key, func(rc *flow.RunCtx, _ int) error { return fn(rc) }, flow.WithMessageHandling(flow.WithMessageRetry(1, 0))); err != nil {
 			return d.Assembly{}, err
 		}
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, nil
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, nil
 	}
 	reg := &d.Registry{}
 	route, err := reg.Register("task", "v1", factory)

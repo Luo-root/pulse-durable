@@ -15,7 +15,7 @@ Both persistent backends complete the same business task, but differ in transact
 
 ## Current dependencies and historical experiment
 
-The reproducible source requires Go `1.26.0+` and pins Pulse `v0.5.2` and Durable `v0.1.1-0.20261029022550-ce30b655d639`. This legacy two-framework module retains go-workflows `v1.4.2`, with pure-Go `modernc.org/sqlite v1.27.0`. `GOWORK=off` uses these public dependencies; source integration must identify its workspace separately. Updating dependencies does not rerun the historical measurements below.
+The current source requires Go `1.26.0+`. In `workflow`, set `GOWORK=off` and run `go list -m github.com/Luo-root/pulse github.com/Luo-root/pulse-durable` to check the versions used for standalone builds. The adapter constructs objects with `pulse` and assembles and runs workflows with `flow`. For source integration, record the workspace and resolved module directories separately. The historical measurements below list their own versions. [Full dependency list](workflow/go.mod)
 
 The sampling versions of the 2026-10-17 historical experiment remain unchanged:
 

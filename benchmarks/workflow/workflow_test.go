@@ -12,6 +12,7 @@ import (
 
 	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestMain(m *testing.M) {
@@ -101,25 +102,25 @@ func capturedRuntime(t *testing.T, nodes int) *captureStore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys := make([]pulse.Key[uint64], nodes)
+	keys := make([]flow.Key[uint64], nodes)
 	for i := range keys {
 		keys[i] = pulse.NewKey[uint64](fmt.Sprintf("v%d", i))
 	}
 	for i := range keys {
-		requires := pulse.Requires[uint64]()
+		requires := flow.Requires[uint64]()
 		if i > 0 {
-			requires = pulse.Requires(keys[i-1])
+			requires = flow.Requires(keys[i-1])
 		}
-		n := pulse.NewNode(fmt.Sprintf("n%d", i), "compute", requires, pulse.Provides(keys[i]), func(rc *pulse.RunCtx) error {
+		n := pulse.NewNode(fmt.Sprintf("n%d", i), "compute", requires, flow.Provides(keys[i]), func(rc *flow.RunCtx) error {
 			input := uint64(1)
 			if i > 0 {
-				v, err := pulse.Get(rc, keys[i-1])
+				v, err := flow.Get(rc, keys[i-1])
 				if err != nil {
 					return err
 				}
 				input += v
 			}
-			return pulse.Set(rc, keys[i], compute(input, i, 1))
+			return flow.Set(rc, keys[i], compute(input, i, 1))
 		})
 		if err := graph.Add(n); err != nil {
 			t.Fatal(err)
@@ -128,7 +129,7 @@ func capturedRuntime(t *testing.T, nodes int) *captureStore {
 	if err := graph.DeclareOutput(pulse.NewPort(keys[nodes-1])); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runtime.Run(t.Context(), graph, pulse.Inputs{}, durable.RunOptions{RunID: id, Version: "compute/1"}); err != nil {
+	if _, err := runtime.Run(t.Context(), graph, flow.Inputs{}, durable.RunOptions{RunID: id, Version: "compute/1"}); err != nil {
 		t.Fatal(err)
 	}
 	return store

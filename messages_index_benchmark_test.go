@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 使用完整受管消息执行路径；每轮保留全部已确认消息历史。

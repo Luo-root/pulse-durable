@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse-durable/internal/snapshotfmt"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // compressionRetryCommitRecord 先通过真实 Runtime 钩子建立两条失败 Retry，

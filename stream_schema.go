@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"sort"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func streamID(id flow.CheckpointStreamID) StreamIDRecord {

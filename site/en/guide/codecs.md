@@ -41,8 +41,9 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type Document struct {
@@ -65,19 +66,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := flow.NewKey[Document]("document")
-	output := flow.NewKey[Document]("summary")
-	graph, err := flow.New("document-codecs", "Persist a document")
+	input := pulse.NewKey[Document]("document")
+	output := pulse.NewKey[Document]("summary")
+	graph, err := pulse.New("document-codecs", "Persist a document")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(flow.NewNode("summarize", "Summarize",
+	if err := graph.Add(pulse.NewNode("summarize", "Summarize",
 		flow.Requires(input), flow.Provides(output),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, input)

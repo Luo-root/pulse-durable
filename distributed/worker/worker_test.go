@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	d "github.com/Luo-root/pulse-durable/distributed"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestReasonClassifiesClockRegression(t *testing.T) {
@@ -170,14 +171,14 @@ func (f *fake) Block(ctx context.Context, t d.Token, s string, m d.Mutation) err
 func fixture(t *testing.T, fn func(*flow.RunCtx) error) (*Worker, *fake) {
 	t.Helper()
 	factory := func() (d.Assembly, error) {
-		g, err := flow.New("work", "test")
+		g, err := pulse.New("work", "test")
 		if err != nil {
 			return d.Assembly{}, err
 		}
-		if err = g.Add(flow.NewNode("node", "", nil, nil, fn)); err != nil {
+		if err = g.Add(pulse.NewNode("node", "", nil, nil, fn)); err != nil {
 			return d.Assembly{}, err
 		}
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, nil
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, nil
 	}
 	reg := &d.Registry{}
 	_, err := reg.Register("task", "v1", factory)
@@ -241,14 +242,14 @@ func (c *claimCapture) Claim(_ context.Context, request d.ClaimRequest) ([]d.Cla
 func TestClaimPublishesExactBusinessRouteSet(t *testing.T) {
 	w, f := fixture(t, func(*flow.RunCtx) error { return nil })
 	_, err := w.cfg.Registry.Register("task", "v2", func() (d.Assembly, error) {
-		g, err := flow.New("other-work", "second business route")
+		g, err := pulse.New("other-work", "second business route")
 		if err != nil {
 			return d.Assembly{}, err
 		}
-		if err := g.Add(flow.NewNode("node", "", nil, nil, func(*flow.RunCtx) error { return nil })); err != nil {
+		if err := g.Add(pulse.NewNode("node", "", nil, nil, func(*flow.RunCtx) error { return nil })); err != nil {
 			return d.Assembly{}, err
 		}
-		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: flow.NewRegistry()}, nil
+		return d.Assembly{Graph: g, Codecs: durable.NewCodecs(), Keys: pulse.NewRegistry()}, nil
 	})
 	if err != nil {
 		t.Fatal(err)

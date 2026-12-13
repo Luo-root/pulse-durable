@@ -1,6 +1,6 @@
 # 观测与稳定运行身份
 
-本页面向需要从日志判断“新重试，还是恢复了上次未完成尝试”的服务开发者。观测接口来自 `github.com/Luo-root/pulse/core/flow`，本文将其导入为 `flow`。记录和 Sink 来自 `github.com/Luo-root/pulse/observe`。配对依赖见[安装](installation.md)。
+通过日志可以区分新一次重试和上次未完成尝试的恢复。观测接口来自 `github.com/Luo-root/pulse/flow`，记录和 Sink 来自 `github.com/Luo-root/pulse/observe`。配对依赖见[安装](installation.md)。
 
 ## 区分运行、进程与尝试
 

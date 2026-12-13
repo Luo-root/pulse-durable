@@ -3,7 +3,8 @@ package durable
 import (
 	"context"
 	"errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	"io"
 	"reflect"
 	"sync"
@@ -15,10 +16,10 @@ import (
 func streamAliasGraph(t *testing.T, id string, gate <-chan struct{}, consume func(*flow.RunCtx, flow.Stream[int]) error, calls *atomic.Int32) *flow.Graph {
 	t.Helper()
 	g, child := testGraph(t, id), testGraph(t, "pass")
-	original, alias := flow.NewKey[flow.Stream[int]]("original"), flow.NewKey[flow.Stream[int]]("alias")
-	inlet := flow.NewKey[flow.Stream[int]]("inlet")
-	trigger, childTrigger := flow.NewKey[int]("trigger"), flow.NewKey[int]("child-trigger")
-	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
+	original, alias := pulse.NewKey[flow.Stream[int]]("original"), pulse.NewKey[flow.Stream[int]]("alias")
+	inlet := pulse.NewKey[flow.Stream[int]]("inlet")
+	trigger, childTrigger := pulse.NewKey[int]("trigger"), pulse.NewKey[int]("child-trigger")
+	testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
 		calls.Add(1)
 		writer, err := flow.OpenStream(rc, original, flow.WithBuffer(2), flow.WithStreamSource("alias-source", true))
 		if err != nil {
@@ -31,7 +32,7 @@ func streamAliasGraph(t *testing.T, id string, gate <-chan struct{}, consume fun
 		}
 		return nil
 	}))
-	testAdd(t, g, flow.NewNode("trigger", "", nil, flow.Provides(trigger), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("trigger", "", nil, flow.Provides(trigger), func(rc *flow.RunCtx) error {
 		select {
 		case <-gate:
 			return flow.Set(rc, trigger, 1)
@@ -39,17 +40,17 @@ func streamAliasGraph(t *testing.T, id string, gate <-chan struct{}, consume fun
 			return rc.Context().Err()
 		}
 	}))
-	if err := child.DeclareInput(flow.NewPort(inlet), flow.NewPort(childTrigger)); err != nil {
+	if err := child.DeclareInput(pulse.NewPort(inlet), pulse.NewPort(childTrigger)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(flow.NewPort(inlet)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, child, flow.NewNode("wait", "", flow.Requires(childTrigger), nil, nil))
+	testAdd(t, child, pulse.NewNode("wait", "", flow.Requires(childTrigger), nil, nil))
 	if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.In(original, inlet), flow.In(trigger, childTrigger), flow.Out(inlet, alias)}, child); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, g, flow.NewNode("sink", "", flow.Requires(alias), nil, func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("sink", "", flow.Requires(alias), nil, func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, alias)
 		if err != nil {
 			return err
@@ -225,14 +226,14 @@ func TestStreamLateChildRestoresSameEndpoint(t *testing.T) {
 	}}
 	build := func(resume bool) *flow.Graph {
 		root, child, pass := testGraph(t, "late-root"), testGraph(t, "late-child"), testGraph(t, "late-pass")
-		original, inlet := flow.NewKey[flow.Stream[int]]("original"), flow.NewKey[flow.Stream[int]]("inlet")
-		passIn, alias := flow.NewKey[flow.Stream[int]]("pass-in"), flow.NewKey[flow.Stream[int]]("alias")
-		trigger, childTrigger, passTrigger := flow.NewKey[int]("trigger"), flow.NewKey[int]("child-trigger"), flow.NewKey[int]("pass-trigger")
-		sum, final := flow.NewKey[int]("sum"), flow.NewKey[int]("final")
-		if err := root.DeclareOutput(flow.NewPort(original), flow.NewPort(final)); err != nil {
+		original, inlet := pulse.NewKey[flow.Stream[int]]("original"), pulse.NewKey[flow.Stream[int]]("inlet")
+		passIn, alias := pulse.NewKey[flow.Stream[int]]("pass-in"), pulse.NewKey[flow.Stream[int]]("alias")
+		trigger, childTrigger, passTrigger := pulse.NewKey[int]("trigger"), pulse.NewKey[int]("child-trigger"), pulse.NewKey[int]("pass-trigger")
+		sum, final := pulse.NewKey[int]("sum"), pulse.NewKey[int]("final")
+		if err := root.DeclareOutput(pulse.NewPort(original), pulse.NewPort(final)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, root, flow.NewNode("source", "", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
+		testAdd(t, root, pulse.NewNode("source", "", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
 			calls.Add(1)
 			writer, err := flow.OpenStream(rc, original, flow.WithBuffer(2), flow.WithStreamSource("late-source", true))
 			if err != nil {
@@ -245,7 +246,7 @@ func TestStreamLateChildRestoresSameEndpoint(t *testing.T) {
 			}
 			return nil
 		}))
-		testAdd(t, root, flow.NewNode("trigger", "", nil, flow.Provides(trigger), func(rc *flow.RunCtx) error {
+		testAdd(t, root, pulse.NewNode("trigger", "", nil, flow.Provides(trigger), func(rc *flow.RunCtx) error {
 			select {
 			case <-sourceDone:
 				return flow.Set(rc, trigger, 1)
@@ -253,23 +254,23 @@ func TestStreamLateChildRestoresSameEndpoint(t *testing.T) {
 				return rc.Context().Err()
 			}
 		}))
-		if err := child.DeclareInput(flow.NewPort(inlet), flow.NewPort(childTrigger)); err != nil {
+		if err := child.DeclareInput(pulse.NewPort(inlet), pulse.NewPort(childTrigger)); err != nil {
 			t.Fatal(err)
 		}
-		if err := child.DeclareOutput(flow.NewPort(sum)); err != nil {
+		if err := child.DeclareOutput(pulse.NewPort(sum)); err != nil {
 			t.Fatal(err)
 		}
-		if err := pass.DeclareInput(flow.NewPort(passIn), flow.NewPort(passTrigger)); err != nil {
+		if err := pass.DeclareInput(pulse.NewPort(passIn), pulse.NewPort(passTrigger)); err != nil {
 			t.Fatal(err)
 		}
-		if err := pass.DeclareOutput(flow.NewPort(passIn)); err != nil {
+		if err := pass.DeclareOutput(pulse.NewPort(passIn)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, pass, flow.NewNode("wait", "", flow.Requires(passTrigger), nil, nil))
+		testAdd(t, pass, pulse.NewNode("wait", "", flow.Requires(passTrigger), nil, nil))
 		if err := flow.Sub(child, "pass", "", []flow.SubBind{flow.In(inlet, passIn), flow.In(childTrigger, passTrigger), flow.Out(passIn, alias)}, pass); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, child, flow.NewNode("consumer", "", flow.Requires(alias), flow.Provides(sum), func(rc *flow.RunCtx) error {
+		testAdd(t, child, pulse.NewNode("consumer", "", flow.Requires(alias), flow.Provides(sum), func(rc *flow.RunCtx) error {
 			if !resume {
 				<-rc.Context().Done()
 				return rc.Context().Err()
@@ -329,14 +330,14 @@ func TestStreamLateChildRestoresSameEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rootEndpoint, state, err := flow.ReadOutput(execution, flow.NewKey[flow.Stream[int]]("original"))
+	rootEndpoint, state, err := flow.ReadOutput(execution, pulse.NewKey[flow.Stream[int]]("original"))
 	if err != nil || state != flow.SlotStateReady {
 		t.Fatal(err)
 	}
 	if childEndpoint := <-endpoints; childEndpoint != rootEndpoint {
 		t.Fatal("late child created a second local endpoint")
 	}
-	total, state, err := flow.ReadOutput(execution, flow.NewKey[int]("final"))
+	total, state, err := flow.ReadOutput(execution, pulse.NewKey[int]("final"))
 	if err != nil || state != flow.SlotStateReady || total != 3 || calls.Load() != 1 {
 		t.Fatalf("calls=%d total=%d state=%s err=%v", calls.Load(), total, state, err)
 	}
@@ -416,7 +417,7 @@ func TestCompletedWriterTerminalSurvivesLaterStopResume(t *testing.T) {
 			stopOnce.Do(func() { close(stopped) })
 			return nil
 		}, &calls)
-		if err := g.DeclareOutput(flow.NewPort(flow.NewKey[flow.Stream[int]]("original"))); err != nil {
+		if err := g.DeclareOutput(pulse.NewPort(pulse.NewKey[flow.Stream[int]]("original"))); err != nil {
 			t.Fatal(err)
 		}
 		return g
@@ -436,7 +437,7 @@ func TestCompletedWriterTerminalSurvivesLaterStopResume(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		stream, state, err := flow.ReadOutput(e, flow.NewKey[flow.Stream[int]]("original"))
+		stream, state, err := flow.ReadOutput(e, pulse.NewKey[flow.Stream[int]]("original"))
 		if err != nil || state != flow.SlotStateReady {
 			t.Fatalf("stream output after resume=%v: state=%s err=%v", resume, state, err)
 		}
@@ -653,11 +654,11 @@ func TestChildStreamBindingRestoresWhileAnotherInputWasPending(t *testing.T) {
 	var calls atomic.Int32
 	build := func() *flow.Graph {
 		g := testGraph(t, "stream-bindings-parent")
-		input, later := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[int]("later")
-		childInput, childLater := flow.NewKey[flow.Stream[int]]("child-input"), flow.NewKey[int]("child-later")
+		input, later := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[int]("later")
+		childInput, childLater := pulse.NewKey[flow.Stream[int]]("child-input"), pulse.NewKey[int]("child-later")
 		gate := make(chan struct{})
 		var once sync.Once
-		testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+		testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 			writer, err := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("binding-source", true))
 			if err != nil {
 				return err
@@ -669,7 +670,7 @@ func TestChildStreamBindingRestoresWhileAnotherInputWasPending(t *testing.T) {
 			}
 			return nil
 		}))
-		testAdd(t, g, flow.NewNode("later", "", nil, flow.Provides(later), func(rc *flow.RunCtx) error {
+		testAdd(t, g, pulse.NewNode("later", "", nil, flow.Provides(later), func(rc *flow.RunCtx) error {
 			select {
 			case <-gate:
 			case <-rc.Context().Done():
@@ -678,13 +679,13 @@ func TestChildStreamBindingRestoresWhileAnotherInputWasPending(t *testing.T) {
 			return flow.Set(rc, later, 7)
 		}))
 		child := testGraph(t, "stream-bindings-child")
-		if err := child.DeclareInput(flow.NewPort(childInput)); err != nil {
+		if err := child.DeclareInput(pulse.NewPort(childInput)); err != nil {
 			t.Fatal(err)
 		}
-		if err := child.DeclareInput(flow.NewPort(childLater)); err != nil {
+		if err := child.DeclareInput(pulse.NewPort(childLater)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, child, flow.NewNode("consume", "", flow.Requires(childInput), nil, func(rc *flow.RunCtx) error {
+		testAdd(t, child, pulse.NewNode("consume", "", flow.Requires(childInput), nil, func(rc *flow.RunCtx) error {
 			stream, err := flow.Get(rc, childInput)
 			if err != nil {
 				return err
@@ -711,7 +712,7 @@ func TestChildStreamBindingRestoresWhileAnotherInputWasPending(t *testing.T) {
 				}
 			}
 		}))
-		testAdd(t, child, flow.NewNode("after", "", flow.Requires(childLater), nil, func(*flow.RunCtx) error { return nil }))
+		testAdd(t, child, pulse.NewNode("after", "", flow.Requires(childLater), nil, func(*flow.RunCtx) error { return nil }))
 		if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.In(input, childInput), flow.In(later, childLater)}, child); err != nil {
 			t.Fatal(err)
 		}
@@ -746,29 +747,29 @@ func TestChildStreamBindingRestoresWhileAnotherInputWasPending(t *testing.T) {
 func liveFeedbackGraph(t *testing.T, calls *atomic.Int32) *flow.Graph {
 	t.Helper()
 	g, child := testGraph(t, "live-feedback"), testGraph(t, "independent-child")
-	feedback, result := flow.NewKey[int]("feedback"), flow.NewKey[int]("result")
-	inlet, answer := flow.NewKey[int]("unused-inlet"), flow.NewKey[int]("answer")
-	if err := child.DeclareInput(flow.NewPort(inlet)); err != nil {
+	feedback, result := pulse.NewKey[int]("feedback"), pulse.NewKey[int]("result")
+	inlet, answer := pulse.NewKey[int]("unused-inlet"), pulse.NewKey[int]("answer")
+	if err := child.DeclareInput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(flow.NewPort(answer)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(answer)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, child, flow.NewNode("independent", "不依赖入口的结果", nil, flow.Provides(answer), func(rc *flow.RunCtx) error {
+	testAdd(t, child, pulse.NewNode("independent", "不依赖入口的结果", nil, flow.Provides(answer), func(rc *flow.RunCtx) error {
 		calls.Add(1)
 		return flow.Set(rc, answer, 42)
 	}))
 	if err := flow.Sub(g, "mount", "入口可以仍在等待", []flow.SubBind{flow.In(feedback, inlet), flow.Out(answer, result)}, child); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, g, flow.NewNode("feedback", "子图完成后才产生入口值", flow.Requires(result), flow.Provides(feedback), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("feedback", "子图完成后才产生入口值", flow.Requires(result), flow.Provides(feedback), func(rc *flow.RunCtx) error {
 		value, err := flow.Get(rc, result)
 		if err != nil {
 			return err
 		}
 		return flow.Set(rc, feedback, value+1)
 	}))
-	if err := g.DeclareOutput(flow.NewPort(result), flow.NewPort(feedback)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(result), pulse.NewPort(feedback)); err != nil {
 		t.Fatal(err)
 	}
 	return g
@@ -795,7 +796,7 @@ func TestLiveSubCommitDoesNotRequireUnusedInProducer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]int{"result": 42, "feedback": 43} {
-		got, state, err := flow.ReadOutput(e, flow.NewKey[int](name))
+		got, state, err := flow.ReadOutput(e, pulse.NewKey[int](name))
 		if err != nil || state != flow.SlotStateReady || got != want {
 			t.Fatalf("restored %s=%d state=%s err=%v, want %d", name, got, state, err, want)
 		}
@@ -807,9 +808,9 @@ func TestLiveSubCommitDoesNotRequireUnusedInProducer(t *testing.T) {
 
 func TestOrdinaryCheckpointStillRequiresProducer(t *testing.T) {
 	g := testGraph(t, "ordinary-dependency")
-	key := flow.NewKey[int]("input")
-	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) }))
-	testAdd(t, g, flow.NewNode("sink", "", flow.Requires(key), nil, nil))
+	key := pulse.NewKey[int]("input")
+	testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) }))
+	testAdd(t, g, pulse.NewNode("sink", "", flow.Requires(key), nil, nil))
 	definition, err := inspectDefinition(g, NewCodecs().snapshot())
 	if err != nil {
 		t.Fatal(err)
@@ -828,25 +829,25 @@ func TestFailedChildStreamReferenceWithoutRelayScope(t *testing.T) {
 	root := testGraph(t, "root")
 	child := testGraph(t, "child")
 	relay := testGraph(t, "relay")
-	source, other := flow.NewKey[flow.Stream[int]]("source"), flow.NewKey[flow.Stream[int]]("other")
-	inlet, inner := flow.NewKey[flow.Stream[int]]("inlet"), flow.NewKey[flow.Stream[int]]("inner")
-	relayed, out := flow.NewKey[flow.Stream[int]]("relayed"), flow.NewKey[flow.Stream[int]]("out")
-	fixedOut := flow.NewKey[flow.Stream[int]]("fixed-out")
+	source, other := pulse.NewKey[flow.Stream[int]]("source"), pulse.NewKey[flow.Stream[int]]("other")
+	inlet, inner := pulse.NewKey[flow.Stream[int]]("inlet"), pulse.NewKey[flow.Stream[int]]("inner")
+	relayed, out := pulse.NewKey[flow.Stream[int]]("relayed"), pulse.NewKey[flow.Stream[int]]("out")
+	fixedOut := pulse.NewKey[flow.Stream[int]]("fixed-out")
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	check(relay.DeclareInput(flow.NewPort(inner)))
-	check(relay.DeclareOutput(flow.NewPort(inner)))
-	check(child.DeclareInput(flow.NewPort(inlet)))
-	check(child.DeclareOutput(flow.NewPort(relayed), flow.NewPort(fixedOut)))
+	check(relay.DeclareInput(pulse.NewPort(inner)))
+	check(relay.DeclareOutput(pulse.NewPort(inner)))
+	check(child.DeclareInput(pulse.NewPort(inlet)))
+	check(child.DeclareOutput(pulse.NewPort(relayed), pulse.NewPort(fixedOut)))
 	check(flow.Sub(child, "relay", "", []flow.SubBind{flow.In(inlet, inner), flow.Out(inner, relayed)}, relay))
 	check(flow.Sub(child, "fixed", "", []flow.SubBind{flow.FixSkip(inner), flow.Out(inner, fixedOut)}, relay))
-	testAdd(t, child, flow.NewNode("fail", "", nil, nil, nil))
-	testAdd(t, root, flow.NewNode("source", "", nil, flow.Provides(source, other), nil))
-	check(root.DeclareOutput(flow.NewPort(out), flow.NewPort(fixedOut), flow.NewPort(other)))
+	testAdd(t, child, pulse.NewNode("fail", "", nil, nil, nil))
+	testAdd(t, root, pulse.NewNode("source", "", nil, flow.Provides(source, other), nil))
+	check(root.DeclareOutput(pulse.NewPort(out), pulse.NewPort(fixedOut), pulse.NewPort(other)))
 	check(flow.Sub(root, "mount", "", []flow.SubBind{
 		flow.In(source, inlet), flow.Out(relayed, out), flow.Out(fixedOut, fixedOut),
 	}, child))
