@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"io"
 	"reflect"
 	"sync"
@@ -99,11 +100,11 @@ func TestFailedStreamSaveFailureAndLegacyConvergence(t *testing.T) {
 			if p.s.hasScopeFailure(saved.RootScope) {
 				t.Fatal("initial root failure index is not empty")
 			}
-			fault := errors.New("save unavailable")
-			p.s.session = &terminalFaultSession{Session: p.s.session, after: after, failure: fault}
+			saveErr := errors.New("save unavailable")
+			p.s.session = &terminalFaultSession{Session: p.s.session, after: after, failure: saveErr}
 			err := p.s.finishStream(ctx, flow.CheckpointStreamFinish{Site: p.site, Attempt: p.source.Scope,
 				Stream: p.input.Stream.ID, Terminal: flow.StreamFailed})
-			if !errors.Is(err, fault) || !reflect.DeepEqual(saved, p.s.record) {
+			if !errors.Is(err, saveErr) || !reflect.DeepEqual(saved, p.s.record) {
 				t.Fatal("uncertain Save advanced memory or lost error")
 			}
 			if p.s.hasScopeFailure(saved.RootScope) {
@@ -172,11 +173,11 @@ func TestLegacyStreamRepairSaveOutcomeIsAuthoritative(t *testing.T) {
 			replaceMemoryFixture(p.s.session, p.s.record)
 			before := cloneRecord(p.s.record)
 			base := p.s.session
-			p.s.session = &terminalFaultSession{Session: base, after: after, failure: pulseerrors.ErrSkipped}
+			p.s.session = &terminalFaultSession{Session: base, after: after, failure: fault.ErrSkipped}
 			if err := p.s.validateLoaded(); err != nil {
 				t.Fatal(err)
 			}
-			if err := p.s.reconcileFailedStreams(context.Background()); !errors.Is(err, pulseerrors.ErrSkipped) || p.s.stoppedError() == nil || !reflect.DeepEqual(before, p.s.record) {
+			if err := p.s.reconcileFailedStreams(context.Background()); !errors.Is(err, fault.ErrSkipped) || p.s.stoppedError() == nil || !reflect.DeepEqual(before, p.s.record) {
 				t.Fatalf("uncertain repair did not stop without advancing memory: %v", err)
 			}
 			stored, err := base.Load(context.Background())
@@ -235,8 +236,8 @@ func TestConsumerCanConfirmBeforeItsStreamProducerCompletes(t *testing.T) {
 		return false
 	}}
 	g := testGraph(t, "early-consumer")
-	key := flow.NewKey[flow.Stream[int]]("stream")
-	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
+	key := pulse.NewKey[flow.Stream[int]]("stream")
+	testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		writer, err := flow.OpenStream(rc, key, flow.WithStreamSource("early-source", true))
 		if err != nil {
 			return err
@@ -251,7 +252,7 @@ func TestConsumerCanConfirmBeforeItsStreamProducerCompletes(t *testing.T) {
 			return rc.Context().Err()
 		}
 	}))
-	testAdd(t, g, flow.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
@@ -436,8 +437,8 @@ func TestRuntimeMessageRetryAndExplicitState(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	g := testGraph(t, "message-pipeline")
-	input, output, final := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output"), flow.NewKey[int]("sum")
-	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+	input, output, final := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("output"), pulse.NewKey[int]("sum")
+	testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		w, err := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("integers", true))
 		if err != nil {
 			return err
@@ -451,7 +452,7 @@ func TestRuntimeMessageRetryAndExplicitState(t *testing.T) {
 	}))
 	var trace, received []int
 	var failed bool
-	testAdd(t, g, flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(final)), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(final)), func(rc *flow.RunCtx) error {
 		w, err := flow.OpenStream(rc, output, flow.WithBuffer(4), flow.WithStreamSource("processed", true))
 		if err != nil {
 			return err
@@ -493,7 +494,7 @@ func TestRuntimeMessageRetryAndExplicitState(t *testing.T) {
 			}
 		}
 	}))
-	testAdd(t, g, flow.NewNode("sink", "", flow.Requires(output), nil, func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("sink", "", flow.Requires(output), nil, func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, output)
 		if err != nil {
 			return err
@@ -512,7 +513,7 @@ func TestRuntimeMessageRetryAndExplicitState(t *testing.T) {
 			}
 		}
 	}))
-	if err := g.DeclareOutput(flow.NewPort(final)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(final)); err != nil {
 		t.Fatal(err)
 	}
 	store := NewMemoryStore()
@@ -562,12 +563,12 @@ func TestCompletedSourceHostTailResume(t *testing.T) {
 	}}
 	rt := testRuntime(t, backend, NewCodecs())
 	var calls atomic.Int32
-	key := flow.NewKey[flow.Stream[int]]("numbers")
+	key := pulse.NewKey[flow.Stream[int]]("numbers")
 	g := testGraph(t, "host-tail")
-	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		calls.Add(1)
 		w, err := flow.OpenStream(rc, key, flow.WithBuffer(2), flow.WithStreamSource("host-numbers", false))
 		if err != nil {
@@ -700,7 +701,7 @@ func (s *streamObservationSession) Apply(ctx context.Context, b ChangeBatch) (Co
 func receiveHost(ctx context.Context, sub *flow.StreamSubscription[int]) (flow.Delivery[int], error) {
 	for {
 		delivery, err := sub.Receive(ctx)
-		if !errors.Is(err, pulseerrors.ErrGraphNotStarted) {
+		if !errors.Is(err, fault.ErrGraphNotStarted) {
 			return delivery, err
 		}
 		select {
@@ -734,8 +735,8 @@ func TestTeeAllStopMessageAttemptRunAndResume(t *testing.T) {
 	codecs := NewCodecs()
 	runtime := testRuntime(t, store, codecs)
 	g := testGraph(t, "tee-all-stop", flow.WithMaxRunning(1))
-	input := flow.NewKey[flow.Stream[int]]("input")
-	branches := flow.Keys(flow.NewKey[flow.Stream[int]]("left"), flow.NewKey[flow.Stream[int]]("right"))
+	input := pulse.NewKey[flow.Stream[int]]("input")
+	branches := flow.Keys(pulse.NewKey[flow.Stream[int]]("left"), pulse.NewKey[flow.Stream[int]]("right"))
 	var sourceCalls, teeCalls atomic.Int32
 	var sinkCalls [2]atomic.Int32
 	var source flow.Stream[int]
@@ -777,7 +778,7 @@ func TestTeeAllStopMessageAttemptRunAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, key := range branches {
-		testAdd(t, g, flow.NewNode(key.Name(), "只确认第一条后停止", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		testAdd(t, g, pulse.NewNode(key.Name(), "只确认第一条后停止", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 			sinkCalls[i].Add(1)
 			var err error
 			endpoints[i], err = flow.Get(rc, key)
@@ -935,7 +936,7 @@ func TestOpenStreamCancellationWhileSessionApplyHoldsRunStateGate(t *testing.T) 
 		synctest.Wait()
 		select {
 		case err := <-returned:
-			if _, ok := err.(*pulseerrors.CheckpointNotStarted); !ok {
+			if _, ok := err.(*fault.CheckpointNotStarted); !ok {
 				t.Fatalf("Open returned %T (%v), want direct *CheckpointNotStarted", err, err)
 			}
 		default:

@@ -10,10 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestCompletedSourceHostTailAcrossProcessExit(t *testing.T) {
@@ -77,12 +78,12 @@ func TestHostTailProcessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, err := flow.New("host-tail-process", "来源完成后宿主中断并跨进程确认尾部")
+	graph, err := pulse.New("host-tail-process", "来源完成后宿主中断并跨进程确认尾部")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := flow.NewKey[flow.Stream[int]]("numbers")
-	if err := graph.DeclareOutput(flow.NewPort(key)); err != nil {
+	key := pulse.NewKey[flow.Stream[int]]("numbers")
+	if err := graph.DeclareOutput(pulse.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.ProduceStream(graph, "source", "不可续读但可重建完成尾部", key, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
@@ -156,7 +157,7 @@ func TestHostTailProcessHelper(t *testing.T) {
 func receiveHostTail(ctx context.Context, subscription *flow.StreamSubscription[int]) (flow.Delivery[int], error) {
 	for {
 		delivery, err := subscription.Receive(ctx)
-		if !errors.Is(err, pulseerrors.ErrGraphNotStarted) {
+		if !errors.Is(err, fault.ErrGraphNotStarted) {
 			return delivery, err
 		}
 		select {

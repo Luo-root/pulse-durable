@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"reflect"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func (s *runState) streamHooks() *flow.CheckpointStreamHooks {
@@ -424,7 +424,7 @@ func (s *runState) reconcileFailedStreams(ctx context.Context) error {
 // 已取消流均不能证明这一点，也不消耗祖先预算。
 func (s *runState) scopeFailure(scope string) error {
 	if s.hasScopeFailure(scope) {
-		return &pulseerrors.CheckpointScopeFailure{Scope: scope}
+		return &fault.CheckpointScopeFailure{Scope: scope}
 	}
 	return nil
 }

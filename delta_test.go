@@ -9,7 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 仅供测试的权威状态。ApplyTo 负责前置条件检查及状态应用；此
@@ -87,11 +88,11 @@ func (s *deltaTestSession) Apply(ctx context.Context, b ChangeBatch) (CommitAck,
 
 func deltaManagedGraph(t testing.TB, n int, total *int) *flow.Graph {
 	t.Helper()
-	g, err := flow.New("delta-managed", "")
+	g, err := pulse.New("delta-managed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := flow.NewKey[flow.Stream[int]]("numbers")
+	key := pulse.NewKey[flow.Stream[int]]("numbers")
 	err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= n; i++ {
 			if err := w.SendAt(i, i); err != nil {

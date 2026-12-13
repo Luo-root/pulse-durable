@@ -7,8 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func incrementalSeed(id string) durable.RunRecord {
@@ -120,11 +121,11 @@ func TestIncrementalRuntimeFiveHundredAndResume(t *testing.T) {
 	}
 	measured := &measuredStore{Store: st}
 	total, calls := 0, 0
-	g, err := flow.New("incremental-500", "")
+	g, err := pulse.New("incremental-500", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := flow.NewKey[flow.Stream[int]]("numbers")
+	key := pulse.NewKey[flow.Stream[int]]("numbers")
 	if err = flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, w *flow.StreamWriter[int]) error {
 		for i := int(w.Position().Sequence) + 1; i <= 500; i++ {
 			if err := w.SendAt(i, i); err != nil {

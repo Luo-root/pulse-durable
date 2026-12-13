@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func semanticRecoveryFixture(t *testing.T, record RunRecord, summary HistorySummary) RunRecord {

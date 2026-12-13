@@ -5,9 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/recordio"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -139,12 +140,12 @@ func TestRuntimeRejectsInvalidFileMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g, err := flow.New(graphID, "")
+			g, err := pulse.New(graphID, "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			k := flow.NewKey[int](name)
-			if err = g.Add(flow.NewNode(nodeID, "", nil, flow.Provides(k), func(rc *flow.RunCtx) error { return flow.Set(rc, k, 7) })); err != nil {
+			k := pulse.NewKey[int](name)
+			if err = g.Add(pulse.NewNode(nodeID, "", nil, flow.Provides(k), func(rc *flow.RunCtx) error { return flow.Set(rc, k, 7) })); err != nil {
 				t.Fatal(err)
 			}
 			opts := durable.RunOptions{RunID: "run", Version: version}
@@ -208,16 +209,16 @@ func testRuntimeFileValue[T any](t *testing.T, codecs *durable.Codecs, value T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := flow.New("图/🚀", "")
+	g, err := pulse.New("图/🚀", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := flow.NewKey[T]("结果/α")
+	k := pulse.NewKey[T]("结果/α")
 	var calls atomic.Int32
-	if err = g.Add(flow.NewNode("节点/中", "", nil, flow.Provides(k), func(rc *flow.RunCtx) error { calls.Add(1); return flow.Set(rc, k, value) })); err != nil {
+	if err = g.Add(pulse.NewNode("节点/中", "", nil, flow.Provides(k), func(rc *flow.RunCtx) error { calls.Add(1); return flow.Set(rc, k, value) })); err != nil {
 		t.Fatal(err)
 	}
-	if err = g.DeclareOutput(flow.NewPort(k)); err != nil {
+	if err = g.DeclareOutput(pulse.NewPort(k)); err != nil {
 		t.Fatal(err)
 	}
 	opts := durable.RunOptions{RunID: "运行/中", Version: "版本/α"}

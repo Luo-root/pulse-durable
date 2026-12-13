@@ -7,7 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestMessageTransactionKeyPreconditionsAndCopies(t *testing.T) {
@@ -240,9 +241,9 @@ func TestMessageTransactionExactNilEmpty(t *testing.T) {
 func TestMessageTransactionRuntimeRepeatedResume(t *testing.T) {
 	store := &evolutionStore{Store: NewMemoryStore()}
 	g := testGraph(t, "message-resume")
-	input, result := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[int]("result")
+	input, result := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[int]("result")
 	var calls atomic.Int32
-	testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 		w, err := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("numbers", true))
 		if err != nil {
 			return err
@@ -254,7 +255,7 @@ func TestMessageTransactionRuntimeRepeatedResume(t *testing.T) {
 		}
 		return nil
 	}))
-	testAdd(t, g, flow.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, input)
 		if err != nil {
 			return err
@@ -285,7 +286,7 @@ func TestMessageTransactionRuntimeRepeatedResume(t *testing.T) {
 			}
 		}
 	}))
-	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	rt := testRuntime(t, store, NewCodecs())

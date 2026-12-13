@@ -9,9 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // TestPanicNilModes 在两个隔离子进程中均选中这些测试。
@@ -70,12 +71,12 @@ func (s *panicNilFileSession) Apply(ctx context.Context, batch durable.ChangeBat
 func panicNilValueGraph(t *testing.T, body *atomic.Int32) (*flow.Graph, flow.Key[int]) {
 	t.Helper()
 	g := recoveryGraph(t, "panicnil-file")
-	key := flow.NewKey[int]("output")
-	recoveryAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
+	key := pulse.NewKey[int]("output")
+	recoveryAdd(t, g, pulse.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		body.Add(1)
 		return flow.Set(rc, key, 7)
 	}))
-	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
 	return g, key
@@ -105,7 +106,7 @@ func TestPanicNilFileSaveAuthority(t *testing.T) {
 			store := &panicNilFileStore{Store: base, after: after}
 			var body, downstream atomic.Int32
 			g, key := panicNilValueGraph(t, &body)
-			recoveryAdd(t, g, flow.NewNode("downstream", "", flow.Requires(key), nil, func(*flow.RunCtx) error {
+			recoveryAdd(t, g, pulse.NewNode("downstream", "", flow.Requires(key), nil, func(*flow.RunCtx) error {
 				downstream.Add(1)
 				return nil
 			}))

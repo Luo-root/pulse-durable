@@ -4,8 +4,9 @@ import (
 	"context"
 	"testing"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 节点失败处理期间的检查是安全的；只有在核心汇合工作并发布最终图观察结果后，检查才会变得具有攻击性。
@@ -48,7 +49,7 @@ func TestClaimedGuardedCheckpointInspection(t *testing.T) {
 	if checkpointOrInspectionFailure(nil) {
 		t.Fatal("nil error is not a checkpoint failure")
 	}
-	if !checkpointOrInspectionFailure(&pulseerrors.CheckpointError{Operation: "test", Err: context.Canceled}) {
+	if !checkpointOrInspectionFailure(&fault.CheckpointError{Operation: "test", Err: context.Canceled}) {
 		t.Fatal("checkpoint classification lost")
 	}
 }
@@ -63,7 +64,7 @@ func TestClaimedLateErrorInspectionPanic(t *testing.T) {
 				defer session.Close()
 				g := testGraph(t, "graph")
 				cause := &claimedInspectionError{method: method}
-				testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { return cause }))
+				testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { return cause }))
 				opts := testOptions("run")
 				if action == "Resume" {
 					opts.BeforeStart = func(*flow.Execution) error { return context.Canceled }

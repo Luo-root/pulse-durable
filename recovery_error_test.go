@@ -3,10 +3,11 @@ package durable_test
 import (
 	"context"
 	"errors"
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"os"
 	"os/exec"
 	"reflect"
@@ -19,7 +20,7 @@ import (
 
 func recoveryGraph(t *testing.T, id string) *flow.Graph {
 	t.Helper()
-	g, err := flow.New(id, "")
+	g, err := pulse.New(id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +95,7 @@ func (e *recoveryCauseError) Unwrap() error { return e.cause }
 
 func checkRecoveryFailure(t *testing.T, err error, cause *recoveryCauseError) {
 	t.Helper()
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	if !errors.As(err, &checkpoint) || checkpoint.Operation == "" || checkpoint.Err == nil {
 		t.Fatalf("operation was not a checkpoint failure: %v", err)
 	}
@@ -113,28 +114,28 @@ func TestRecoveryEventsClassifyRootAndChildFailures(t *testing.T) {
 	for _, site := range []string{"root", "child"} {
 		for _, failure := range []string{"error", "panic-error", "panic-text", "panic-nil"} {
 			t.Run(site+"/"+failure, func(t *testing.T) {
-				cause := &recoveryCauseError{cause: errors.Join(errors.New("event sentinel"), pulseerrors.ErrSkipped, context.Canceled)}
+				cause := &recoveryCauseError{cause: errors.Join(errors.New("event sentinel"), fault.ErrSkipped, context.Canceled)}
 				leaf := recoveryGraph(t, "leaf-graph")
-				leafOutput := flow.NewKey[int]("output")
+				leafOutput := pulse.NewKey[int]("output")
 				output := leafOutput
 				var body atomic.Int32
-				recoveryAdd(t, leaf, flow.NewNode("leaf", "", nil, flow.Provides(leafOutput), func(rc *flow.RunCtx) error {
+				recoveryAdd(t, leaf, pulse.NewNode("leaf", "", nil, flow.Provides(leafOutput), func(rc *flow.RunCtx) error {
 					body.Add(1)
 					return flow.Set(rc, leafOutput, 7)
 				}))
-				if err := leaf.DeclareOutput(flow.NewPort(output)); err != nil {
+				if err := leaf.DeclareOutput(pulse.NewPort(output)); err != nil {
 					t.Fatal(err)
 				}
 				g := leaf
 				var store durable.Store = durable.NewMemoryStore()
 				if site == "child" {
 					g = recoveryGraph(t, "parent")
-					bridged := flow.NewKey[int]("bridged")
+					bridged := pulse.NewKey[int]("bridged")
 					if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(output, bridged)}, leaf,
 						flow.Retry(2, 0), func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { _ = next(rc); return nil }); err != nil {
 						t.Fatal(err)
 					}
-					if err := g.DeclareOutput(flow.NewPort(bridged)); err != nil {
+					if err := g.DeclareOutput(pulse.NewPort(bridged)); err != nil {
 						t.Fatal(err)
 					}
 					output = bridged
@@ -165,7 +166,7 @@ func TestRecoveryEventsClassifyRootAndChildFailures(t *testing.T) {
 							leafObservations.Add(1)
 						} else {
 							parentFinished.Add(1)
-							var checkpoint *pulseerrors.CheckpointError
+							var checkpoint *fault.CheckpointError
 							if reason != flow.NodeFailed || !errors.As(err, &checkpoint) {
 								t.Errorf("callback failure became success or cancellation: %s %v", reason, err)
 							}
@@ -312,7 +313,7 @@ func TestRuntimeStoreOperationsAreCheckpointFailures(t *testing.T) {
 	for _, op := range []string{"acquire", "load", "save", "close"} {
 		for _, failure := range []string{"error", "panic-text", "panic-nil", "panic-error"} {
 			t.Run(op+"/"+failure, func(t *testing.T) {
-				cause := &recoveryCauseError{cause: errors.Join(errors.New("store sentinel"), pulseerrors.ErrSkipped)}
+				cause := &recoveryCauseError{cause: errors.Join(errors.New("store sentinel"), fault.ErrSkipped)}
 				base := durable.NewMemoryStore()
 				store := &startupFaultStore{Store: base, op: op, cause: cause}
 				wantCause := cause
@@ -326,7 +327,7 @@ func TestRuntimeStoreOperationsAreCheckpointFailures(t *testing.T) {
 				}
 				g := recoveryGraph(t, "store-failure")
 				var body atomic.Int32
-				recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+				recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
 				e, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(context.Background(), g, flow.Inputs{}, recoveryOptions("run"))
 				checkRecoveryFailure(t, err, wantCause)
 				operation := op
@@ -362,12 +363,12 @@ func TestRuntimeArgumentsAndConflictsAreNotCheckpointFailures(t *testing.T) {
 	store := durable.NewMemoryStore()
 	rt := recoveryRuntime(t, store, durable.NewCodecs())
 	g := recoveryGraph(t, "arguments")
-	input := flow.NewKey[int]("input")
-	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+	input := pulse.NewKey[int]("input")
+	if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
 		t.Fatal(err)
 	}
 	var body atomic.Int32
-	recoveryAdd(t, g, flow.NewNode("work", "", flow.Requires(input), nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+	recoveryAdd(t, g, pulse.NewNode("work", "", flow.Requires(input), nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
 	var in, changed flow.Inputs
 	if err := flow.Seed(&in, input, 7); err != nil {
 		t.Fatal(err)
@@ -422,7 +423,7 @@ func TestRuntimeArgumentsAndConflictsAreNotCheckpointFailures(t *testing.T) {
 			} else {
 				_, err = runtime.Run(tc.ctx, tc.graph, tc.inputs, tc.opts)
 			}
-			var checkpoint *pulseerrors.CheckpointError
+			var checkpoint *fault.CheckpointError
 			if err == nil || errors.As(err, &checkpoint) || (tc.want != nil && !errors.Is(err, tc.want)) {
 				t.Fatalf("ordinary argument/ownership/conflict error misclassified: %v", err)
 			}
@@ -454,7 +455,7 @@ func TestRuntimeRunIDValidationBeforeStore(t *testing.T) {
 				rt := recoveryRuntime(t, store, durable.NewCodecs())
 				g := recoveryGraph(t, "run-id")
 				var body, observations, events atomic.Int32
-				recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+				recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
 				opts := recoveryOptions(tc.id)
 				opts.OnEvent = func(durable.Event) error { events.Add(1); return nil }
 				opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{
@@ -476,7 +477,7 @@ func TestRuntimeRunIDValidationBeforeStore(t *testing.T) {
 							}
 							return
 						}
-						var checkpoint *pulseerrors.CheckpointError
+						var checkpoint *fault.CheckpointError
 						if err == nil || errors.As(err, &checkpoint) || execution != nil || store.acquires.Load() != 0 || body.Load() != 0 || observations.Load() != 0 || events.Load() != 0 {
 							t.Fatalf("invalid RunID was not rejected before Store/Execution: execution=%v acquires=%d body=%d observations=%d events=%d err=%v", execution != nil, store.acquires.Load(), body.Load(), observations.Load(), events.Load(), err)
 						}
@@ -521,7 +522,7 @@ func TestRuntimeErrorInspectionPanicIsContained(t *testing.T) {
 		store := durable.NewMemoryStore()
 		g := recoveryGraph(t, "error-inspection")
 		cause := &inspectionPanicError{method: method}
-		recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { return cause }))
+		recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { return cause }))
 		opts := recoveryOptions("run")
 		opts.BeforeStart = func(e *flow.Execution) error { cause.exec = e; return nil }
 		e, err := recoveryRuntime(t, store, durable.NewCodecs()).Run(ctx, g, flow.Inputs{}, opts)
@@ -559,7 +560,7 @@ func TestRuntimeRunIDPreflightPreservesStoreFailures(t *testing.T) {
 					rt := recoveryRuntime(t, store, durable.NewCodecs())
 					g := recoveryGraph(t, "backend-failure")
 					var body atomic.Int32
-					recoveryAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+					recoveryAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
 					var execution *flow.Execution
 					var err error
 					if action == "Run" {
@@ -604,12 +605,12 @@ func TestRuntimeRunOptionsValidationPrecedesStore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g, err := flow.New("run-id-validation", "身份参数校验")
+			g, err := pulse.New("run-id-validation", "身份参数校验")
 			if err != nil {
 				t.Fatal(err)
 			}
 			var body atomic.Int32
-			if err := g.Add(flow.NewNode("work", "合法身份运行", nil, nil, func(*flow.RunCtx) error {
+			if err := g.Add(pulse.NewNode("work", "合法身份运行", nil, nil, func(*flow.RunCtx) error {
 				body.Add(1)
 				return nil
 			})); err != nil {
@@ -627,7 +628,7 @@ func TestRuntimeRunOptionsValidationPrecedesStore(t *testing.T) {
 						} else {
 							e, err = rt.Run(context.Background(), g, flow.Inputs{}, opts)
 						}
-						var reliable *pulseerrors.CheckpointError
+						var reliable *fault.CheckpointError
 						if err == nil || e != nil || errors.As(err, &reliable) || counted.calls.Load() != 0 || body.Load() != 0 {
 							t.Fatalf("invalid run ID=%q version=%q: Resume=%t e=%v err=%v acquire=%d body=%d", opts.RunID, opts.Version, resume, e, err, counted.calls.Load(), body.Load())
 						}

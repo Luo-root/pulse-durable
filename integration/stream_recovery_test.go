@@ -17,10 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestStreamRecoveryAcrossProcessExit(t *testing.T) {
@@ -273,12 +274,12 @@ func TestConfirmedManagedValuesAcrossProcessExit(t *testing.T) {
 
 func confirmedManagedValuesProcess(t *testing.T, store durable.Store, dir, scenario, phase string) {
 	t.Helper()
-	g, err := flow.New("confirmed-values", "")
+	g, err := pulse.New("confirmed-values", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, result := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[int]("result")
-	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+	input, result := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[int]("result")
+	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.ProduceStream(g, "source", "", input, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
@@ -287,7 +288,7 @@ func confirmedManagedValuesProcess(t *testing.T, store durable.Store, dir, scena
 	}, flow.WithBuffer(1), flow.WithStreamSource("one-value", true)); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(flow.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
+	if err := g.Add(pulse.NewNode("processor", "", flow.Requires(input), flow.Provides(result), func(rc *flow.RunCtx) error {
 		logCall(dir, "processor")
 		stream, err := flow.Get(rc, input)
 		if err != nil {
@@ -337,13 +338,13 @@ func confirmedManagedValuesProcess(t *testing.T, store durable.Store, dir, scena
 		return
 	}
 	if scenario == "confirmed-values-reconcile-control" {
-		var scopeFailure *pulseerrors.CheckpointScopeFailure
+		var scopeFailure *fault.CheckpointScopeFailure
 		if !errors.As(err, &scopeFailure) || saves.Load() != 1 || events.Load()+beforeStarts.Load()+starts.Load() != 0 {
 			t.Fatalf("legacy control: err=%v saves=%d events=%d BeforeStart=%d Start=%d", err, saves.Load(), events.Load(), beforeStarts.Load(), starts.Load())
 		}
 		return
 	}
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	if !errors.As(err, &checkpoint) || checkpoint.Operation != "validate restore" || saves.Load()+events.Load()+beforeStarts.Load()+starts.Load() != 0 {
 		t.Fatalf("conflict reached reconcile/events/BeforeStart/Start/Save: err=%v saves=%d events=%d BeforeStart=%d Start=%d", err, saves.Load(), events.Load(), beforeStarts.Load(), starts.Load())
 	}
@@ -526,12 +527,12 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	child, err := flow.New("restored-child", "")
+	child, err := pulse.New("restored-child", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inside, outside := flow.NewKey[flow.Stream[int]]("inside"), flow.NewKey[flow.Stream[int]]("outside")
-	if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
+	inside, outside := pulse.NewKey[flow.Stream[int]]("inside"), pulse.NewKey[flow.Stream[int]]("outside")
+	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
 		t.Fatal(err)
 	}
 	beforeWrite := strings.HasSuffix(scenario, "-before-write")
@@ -548,7 +549,7 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 		t.Fatal(err)
 	}
 	canceled := phase == "seed" || (phase == "resume" && scenario != "healthy")
-	if err := child.Add(flow.NewNode("hold", "keep mount active", nil, nil, func(rc *flow.RunCtx) error {
+	if err := child.Add(pulse.NewNode("hold", "keep mount active", nil, nil, func(rc *flow.RunCtx) error {
 		// 先确认 hold，避免写前取消时 OpenAttempt 与共享 Open 争用记录锁。
 		if beforeWrite && phase == "seed" {
 			return nil
@@ -569,11 +570,11 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	})); err != nil {
 		t.Fatal(err)
 	}
-	root, err := flow.New("restored-root", "")
+	root, err := pulse.New("restored-root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := root.DeclareOutput(flow.NewPort(outside)); err != nil {
+	if err := root.DeclareOutput(pulse.NewPort(outside)); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.Sub(root, "mount", "live child", []flow.SubBind{flow.Out(inside, outside)}, child); err != nil {
@@ -672,7 +673,7 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	go func() { _, err := rt.Resume(ctx, root, flow.Inputs{}, opts); result <- err }()
 	if phase == "recover" {
 		if err := sharedRestoreAwait(t, ctx, result); err != nil {
-			var scopeFailure *pulseerrors.CheckpointScopeFailure
+			var scopeFailure *fault.CheckpointScopeFailure
 			t.Fatalf("third-process Resume: scope_failure=%t err=%v", errors.As(err, &scopeFailure), err)
 		}
 		if err := sharedRestoreAwait(t, ctx, reader); err != nil {
@@ -728,13 +729,13 @@ func nestedRestoredCancellationProcess(t *testing.T, fs durable.Store, dir, scen
 	if beforeWrite {
 		wantStatus, wantReason = flow.GraphStatusFailed, flow.NodeFailed
 		wantSaved = false
-		var checkpoint, runtimeCheckpoint *pulseerrors.CheckpointError
+		var checkpoint, runtimeCheckpoint *fault.CheckpointError
 		if !errors.As(final, &checkpoint) || checkpoint.Operation != "open stream" || !errors.Is(checkpoint, context.Canceled) || !errors.As(runErr, &runtimeCheckpoint) || runtimeCheckpoint != checkpoint {
 			t.Errorf("canceled Open: Wait=%v, Resume=%v, want the same open stream CheckpointError wrapping context.Canceled", final, runErr)
 		}
 	} else if canceled {
 		wantStatus, wantReason = flow.GraphStatusCanceled, flow.NodeCanceled
-		var checkpoint *pulseerrors.CheckpointError
+		var checkpoint *fault.CheckpointError
 		if !errors.Is(runErr, context.Canceled) || errors.As(runErr, &checkpoint) {
 			t.Errorf("cancel-only result=%v checkpoint=%t", runErr, checkpoint != nil)
 		}
@@ -873,11 +874,11 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := flow.New("fork-wait-"+node, "")
+	g, err := pulse.New("fork-wait-"+node, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := flow.NewKey[flow.Stream[int]]("output")
+	key := pulse.NewKey[flow.Stream[int]]("output")
 	forks := make(chan *flow.RunCtx, 1)
 	type bodyResult struct {
 		ownerHealthy, executionHealthy bool
@@ -930,12 +931,12 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 		return err
 	}
 	if receive {
-		child, err := flow.New("fork-wait-source", "")
+		child, err := pulse.New("fork-wait-source", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		inside := flow.NewKey[flow.Stream[int]]("inside")
-		if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
+		inside := pulse.NewKey[flow.Stream[int]]("inside")
+		if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
 			t.Fatal(err)
 		}
 		if err := flow.ProduceStream(child, "source", "confirmed tail", inside, func(rc *flow.RunCtx, writer *flow.StreamWriter[int]) error {
@@ -952,12 +953,12 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 		if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(inside, key)}, child); err != nil {
 			t.Fatal(err)
 		}
-		err = g.Add(flow.NewNode(node, "return only the local Fork error", flow.Requires(key), nil, body))
+		err = g.Add(pulse.NewNode(node, "return only the local Fork error", flow.Requires(key), nil, body))
 	} else {
-		if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+		if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 			t.Fatal(err)
 		}
-		err = g.Add(flow.NewNode(node, "return only the local Fork error", nil, flow.Provides(key), body))
+		err = g.Add(pulse.NewNode(node, "return only the local Fork error", nil, flow.Provides(key), body))
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -1022,8 +1023,8 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 	}()
 	if phase == "recover" {
 		err := sharedRestoreAwait(t, ctx, result)
-		var scopeFailure *pulseerrors.CheckpointScopeFailure
-		var checkpoint *pulseerrors.CheckpointError
+		var scopeFailure *fault.CheckpointScopeFailure
+		var checkpoint *fault.CheckpointError
 		rejected := errors.As(err, &scopeFailure)
 		fmt.Printf("fork wait recover: scope_failure=%t checkpoint=%t Save=%d BeforeStart=%d restored=%d Start=%d source_calls=%d node_calls=%d err=%v\n", rejected, errors.As(err, &checkpoint), saves.Load(), beforeStarts.Load(), restored.Load(), starts.Load(), callCount(dir, "source"), callCount(dir, node), err)
 		if !rejected || errors.As(err, &checkpoint) || scopeFailure.Scope != loadStreamRecord(t, dir).RootScope || saves.Load()+beforeStarts.Load()+restored.Load()+starts.Load() != 0 {
@@ -1059,7 +1060,7 @@ func forkWaitFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase
 	runErr := sharedRestoreAwait(t, ctx, result)
 	final := sharedRestoreAwait(t, ctx, waited)
 	event, graph := sharedRestoreAwait(t, ctx, finished), sharedRestoreAwait(t, ctx, graphFinished)
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	snapshot := e.Snapshot()
 	fmt.Printf("fork wait result: owner_healthy=%t execution_healthy=%t node=%s graph=%s Save_succeeded=%t earlyClose=%t closed=%t source_calls=%d node_calls=%d\n", returned.ownerHealthy, returned.executionHealthy, event.reason, snapshot.Graph.Status, store.succeeded.Load(), store.earlyClose.Load(), store.closed.Load(), callCount(dir, "source"), callCount(dir, node))
 	if !errors.Is(runErr, context.Canceled) || errors.As(runErr, &checkpoint) || !errors.Is(runErr, final) || e.Wait() != final || e.Err() != final || snapshot.Graph.Err != final || graph.err != final || !store.succeeded.Load() || store.earlyClose.Load() || !store.closed.Load() {
@@ -1174,12 +1175,12 @@ func sharedRestoreAwait[T any](t *testing.T, ctx context.Context, signal <-chan 
 func sharedRestoreFailureProcess(t *testing.T, fs durable.Store, dir, scenario, phase string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	g, err := flow.New("shared-restore", "")
+	g, err := pulse.New("shared-restore", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := flow.NewKey[flow.Stream[int]]("output")
-	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+	key := pulse.NewKey[flow.Stream[int]]("output")
+	if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.ProduceStream(g, "source", "empty confirmed source", key, func(*flow.RunCtx, *flow.StreamWriter[int]) error {
@@ -1268,7 +1269,7 @@ func sharedRestoreFailureProcess(t *testing.T, fs durable.Store, dir, scenario, 
 	release.Do(func() { close(store.reply) })
 	err = sharedRestoreAwait(t, ctx, result)
 	sharedRestoreAwait(t, ctx, store.settled)
-	var checkpoint, finalCheckpoint *pulseerrors.CheckpointError
+	var checkpoint, finalCheckpoint *fault.CheckpointError
 	final := execution.Wait()
 	// Runtime 合并会话关闭结果；在该错误链中比较可靠错误身份，
 	// 并保持 Core 自身终态值完全相同。
@@ -1428,14 +1429,14 @@ func TestStreamRecoveryProcessHelper(t *testing.T) {
 		e, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 	}
 	if phase == "run" && strings.HasPrefix(scenario, "uncertain-") {
-		var checkpoint *pulseerrors.CheckpointError
-		if err == nil || !errors.As(err, &checkpoint) || !errors.Is(err, pulseerrors.ErrSkipped) || e.Snapshot().Graph.Status != flow.GraphStatusFailed {
+		var checkpoint *fault.CheckpointError
+		if err == nil || !errors.As(err, &checkpoint) || !errors.Is(err, fault.ErrSkipped) || e.Snapshot().Graph.Status != flow.GraphStatusFailed {
 			t.Fatalf("uncertain reliable error swallowed: %v", err)
 		}
 		os.Exit(crashExit)
 	}
 	if (scenario == "managed-missing" || scenario == "managed-wrong-owner") && phase == "resume" {
-		var checkpoint *pulseerrors.CheckpointError
+		var checkpoint *fault.CheckpointError
 		if !errors.As(err, &checkpoint) || checkpoint.Operation != "validate restore" || events.Load() != 0 || observations.Load() != 0 || starts.Load() != 0 {
 			t.Fatalf("incomplete history was not rejected before recovery events/Start: err=%v events=%d observations=%d starts=%d sum=%d", err, events.Load(), observations.Load(), starts.Load(), managedSum(t, loadStreamRecord(t, dir)))
 		}
@@ -1454,7 +1455,7 @@ func TestStreamRecoveryProcessHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.HasPrefix(scenario, "ordinary-") {
-		value, state, err := flow.ReadOutput(e, flow.NewKey[int]("ordinary"))
+		value, state, err := flow.ReadOutput(e, pulse.NewKey[int]("ordinary"))
 		if err != nil || state != flow.SlotStateReady || value != ordinaryRecoveryValue(scenario) {
 			t.Fatalf("message value lost across process exit: value=%d state=%s err=%v", value, state, err)
 		}
@@ -1470,24 +1471,24 @@ func ordinaryRecoveryValue(scenario string) int {
 
 func streamRecoveryGraph(t *testing.T, dir, scenario string) *flow.Graph {
 	t.Helper()
-	g, err := flow.New("stream-recovery", "真实进程退出增量恢复")
+	g, err := pulse.New("stream-recovery", "真实进程退出增量恢复")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, output := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output")
-	ordinary := flow.NewKey[int]("ordinary")
-	done := flow.NewKey[int]("done")
+	input, output := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("output")
+	ordinary := pulse.NewKey[int]("ordinary")
+	done := pulse.NewKey[int]("done")
 	sinkProvides := flow.Provides[int]()
 	if scenario == "nested-stream" {
 		sinkProvides = flow.Provides(done)
-		if err := g.DeclareOutput(flow.NewPort(done)); err != nil {
+		if err := g.DeclareOutput(pulse.NewPort(done)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	processorProvides := flow.Provides(output)
 	if strings.HasPrefix(scenario, "ordinary-") {
 		processorProvides = flow.Deps(processorProvides, flow.Provides(ordinary))
-		if err := g.DeclareOutput(flow.NewPort(ordinary)); err != nil {
+		if err := g.DeclareOutput(pulse.NewPort(ordinary)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1498,14 +1499,14 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *flow.Graph {
 	}
 	sourceRequires := flow.Requires[int]()
 	if strings.HasPrefix(scenario, "managed-") {
-		ready := flow.NewKey[int]("source-ready")
+		ready := pulse.NewKey[int]("source-ready")
 		sourceRequires = flow.Requires(ready)
-		add(flow.NewNode("source-ready", "恢复事件对照", nil, flow.Provides(ready), func(rc *flow.RunCtx) error {
+		add(pulse.NewNode("source-ready", "恢复事件对照", nil, flow.Provides(ready), func(rc *flow.RunCtx) error {
 			return flow.Set(rc, ready, 1)
 		}))
 	}
 	swallow := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { _ = next(rc); return nil }
-	add(flow.NewNode("source", "可靠渐进来源", sourceRequires, flow.Provides(input), func(rc *flow.RunCtx) error {
+	add(pulse.NewNode("source", "可靠渐进来源", sourceRequires, flow.Provides(input), func(rc *flow.RunCtx) error {
 		logCall(dir, "source")
 		writer, err := flow.OpenStream(rc, input, flow.WithBuffer(4), flow.WithStreamSource("source/integers", scenario != "completed-tail"))
 		if err != nil {
@@ -1522,7 +1523,7 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *flow.Graph {
 		}
 		return nil
 	}, swallow))
-	add(flow.NewNode("processor", "消息事务", flow.Requires(input), processorProvides, func(rc *flow.RunCtx) error {
+	add(pulse.NewNode("processor", "消息事务", flow.Requires(input), processorProvides, func(rc *flow.RunCtx) error {
 		writer, err := flow.OpenStream(rc, output, flow.WithBuffer(4), flow.WithStreamSource("processor/output", true))
 		if err != nil {
 			return err
@@ -1592,7 +1593,7 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *flow.Graph {
 			}
 		}
 	}, swallow))
-	add(flow.NewNode("sink", "可靠读取组", flow.Requires(output), sinkProvides, func(rc *flow.RunCtx) error {
+	add(pulse.NewNode("sink", "可靠读取组", flow.Requires(output), sinkProvides, func(rc *flow.RunCtx) error {
 		stream, err := flow.Get(rc, output)
 		if err != nil {
 			return err
@@ -1614,11 +1615,11 @@ func streamRecoveryGraph(t *testing.T, dir, scenario string) *flow.Graph {
 		}
 	}))
 	if scenario == "nested-stream" {
-		parent, err := flow.New("stream-parent", "嵌套增量作用域")
+		parent, err := pulse.New("stream-parent", "嵌套增量作用域")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(done, flow.NewKey[int]("result"))}, g); err != nil {
+		if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(done, pulse.NewKey[int]("result"))}, g); err != nil {
 			t.Fatal(err)
 		}
 		return parent
@@ -1781,7 +1782,7 @@ func TestFailedStreamProcessHelper(t *testing.T) {
 	} else {
 		execution, err = rt.Resume(ctx, g, flow.Inputs{}, opts)
 	}
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	if phase == "run" && (tc.Fault == "uncertain" || tc.Fault == "before") {
 		if !errors.As(err, &checkpoint) || !errors.Is(err, failedStreamSaveError) {
 			t.Fatalf("reliable Save failure did not stop execution: %v", err)
@@ -1802,7 +1803,7 @@ func TestFailedStreamProcessHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tc.Catch && phase != "run" {
-		value, state, err := flow.ReadOutput(execution, flow.NewKey[int]("result"))
+		value, state, err := flow.ReadOutput(execution, pulse.NewKey[int]("result"))
 		if err != nil || state != flow.SlotStateReady || value != 99 {
 			t.Fatalf("parent catch output=%d/%s/%v", value, state, err)
 		}
@@ -1812,7 +1813,7 @@ func TestFailedStreamProcessHelper(t *testing.T) {
 func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved <-chan struct{}, cancel context.CancelFunc) *flow.Graph {
 	t.Helper()
 	graph := func(id string) *flow.Graph {
-		g, err := flow.New(id, "")
+		g, err := pulse.New(id, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1826,23 +1827,23 @@ func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved
 	g := graph("failed-child")
 	inputs := make([]flow.Key[flow.Stream[int]], tc.Outputs)
 	for i := range inputs {
-		inputs[i] = flow.NewKey[flow.Stream[int]](fmt.Sprintf("input%d", i))
+		inputs[i] = pulse.NewKey[flow.Stream[int]](fmt.Sprintf("input%d", i))
 	}
-	result := flow.NewKey[int]("result")
-	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+	result := pulse.NewKey[int]("result")
+	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	producer := g
 	if tc.Indirect {
 		producer = graph("indirect-source")
-		if err := producer.DeclareOutput(flow.NewPort(inputs[0])); err != nil {
+		if err := producer.DeclareOutput(pulse.NewPort(inputs[0])); err != nil {
 			t.Fatal(err)
 		}
 		if err := flow.Sub(g, "producer", "", []flow.SubBind{flow.Out(inputs[0], inputs[0])}, producer); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add(producer, flow.NewNode("source", "", nil, flow.Provides(inputs...), func(rc *flow.RunCtx) error {
+	add(producer, pulse.NewNode("source", "", nil, flow.Provides(inputs...), func(rc *flow.RunCtx) error {
 		calls := logCall(dir, "failure-source")
 		for _, input := range inputs {
 			if _, err := flow.OpenStream(rc, input, flow.WithBuffer(1), flow.WithStreamSource(input.Name(), true)); err != nil {
@@ -1867,11 +1868,11 @@ func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved
 	}))
 	reads := append([]flow.Key[flow.Stream[int]](nil), inputs...)
 	if tc.Alias {
-		pass, inlet, alias := graph("failed-pass"), flow.NewKey[flow.Stream[int]]("inlet"), flow.NewKey[flow.Stream[int]]("alias")
-		if err := pass.DeclareInput(flow.NewPort(inlet)); err != nil {
+		pass, inlet, alias := graph("failed-pass"), pulse.NewKey[flow.Stream[int]]("inlet"), pulse.NewKey[flow.Stream[int]]("alias")
+		if err := pass.DeclareInput(pulse.NewPort(inlet)); err != nil {
 			t.Fatal(err)
 		}
-		if err := pass.DeclareOutput(flow.NewPort(inlet)); err != nil {
+		if err := pass.DeclareOutput(pulse.NewPort(inlet)); err != nil {
 			t.Fatal(err)
 		}
 		if err := flow.Sub(g, "pass", "", []flow.SubBind{flow.In(inputs[0], inlet), flow.Out(inlet, alias)}, pass); err != nil {
@@ -1879,7 +1880,7 @@ func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved
 		}
 		reads[0] = alias
 	}
-	add(g, flow.NewNode("sink", "", flow.Requires(reads...), flow.Provides(result), func(rc *flow.RunCtx) error {
+	add(g, pulse.NewNode("sink", "", flow.Requires(reads...), flow.Provides(result), func(rc *flow.RunCtx) error {
 		for _, input := range reads {
 			stream, err := flow.Get(rc, input)
 			if err != nil {
@@ -1895,7 +1896,7 @@ func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved
 		return g
 	}
 	parent := graph("failed-parent")
-	if err := parent.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err := parent.DeclareOutput(pulse.NewPort(result)); err != nil {
 		t.Fatal(err)
 	}
 	aspects := []flow.Aspect{flow.Retry(tc.Retries, 0)}
@@ -1905,7 +1906,7 @@ func failedStreamGraph(t *testing.T, dir string, tc failedStreamCase, aliasSaved
 	if tc.Catch {
 		aspects = append(aspects, func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 			if err := next(rc); err != nil {
-				var checkpoint *pulseerrors.CheckpointError
+				var checkpoint *fault.CheckpointError
 				if errors.As(err, &checkpoint) {
 					return err
 				}
@@ -2115,7 +2116,7 @@ func (s *streamInjectedSession) observe(record durable.RunRecord, commit func() 
 	if match {
 		s.first = false
 		if strings.HasPrefix(s.scenario, "uncertain-") {
-			return fmt.Errorf("storage acknowledgement lost: %w", pulseerrors.ErrSkipped)
+			return fmt.Errorf("storage acknowledgement lost: %w", fault.ErrSkipped)
 		}
 		os.Exit(crashExit)
 	}

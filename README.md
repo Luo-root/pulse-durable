@@ -39,8 +39,9 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
@@ -54,19 +55,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	input := flow.NewKey[int]("input")
-	output := flow.NewKey[int]("output")
-	graph, err := flow.New("quickstart", "Add one")
+	input := pulse.NewKey[int]("input")
+	output := pulse.NewKey[int]("output")
+	graph, err := pulse.New("quickstart", "Add one")
 	if err != nil {
 		return err
 	}
-	if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+	if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
 		return err
 	}
-	if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 		return err
 	}
-	if err := graph.Add(flow.NewNode("add", "Add one",
+	if err := graph.Add(pulse.NewNode("add", "Add one",
 		flow.Requires(input), flow.Provides(output),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, input)
@@ -132,14 +133,14 @@ result: 42 ready
 
 ## 当前边界
 
-- 支持普通值、`core/flow` 中的受管流 `Stream[T]`、静态子图，以及节点 Retry 和消息重试预算的保存与恢复。`Resume` 延续剩余预算，已失败的父尝试下的子成果不会复用。
+- 支持普通值、`flow` 中的受管流 `Stream[T]`、静态子图，以及节点 Retry 和消息重试预算的保存与恢复。`Resume` 延续剩余预算，已失败的父尝试下的子成果不会复用。
 - 流消息先可靠追加再交付；`HandleMessage` 的输入确认、显式 `SetMessageState` 状态和输出在同一 `ChangeBatch` 的 `Apply` 事务中确认。消息贡献的普通值在恢复时认回完整节点暂存，仍等完整节点确认才发布，不重跑已 Ack 输入。活跃来源须声明 `WithStreamSource(id, true)`，按 `StreamWriter.Position()` 与 `SendAt` 续读；已完成来源会重建未确认尾部而不重跑业务体。
 - `RunID` 和业务 `Version` 必须是非空 UTF-8 文本，非法文本在访问 Store 前作为参数错误拒绝；`Version` 不要求 SemVer 格式。恢复需要相同的定义、输入和编码契约；修改业务函数、闭包或切面语义时，需要升级业务版本。
 - `filestore` 面向本机单宿主，依赖文件系统的独占锁和同目录原子替换。Acquire 持锁后清理本运行遗留的严格匹配暂存文件，清理错误会返回；已提交快照与批由 `.head` 引用确定权威状态。它不提供分布式租约、跨机器调度或断电持久性保证。`MemoryStore` 只验证进程内协议。
 - 未确认节点的外部副作用可能重复。业务应使用幂等键、事务、去重或 outbox。Durable 不承诺 exactly-once 或 deterministic replay；宿主可按[组合指南](site/guide/composition.md)登记业务等待并 Cancel/Resume，库不内置唤醒服务。不支持 channel、函数或 `unsafe.Pointer` 值。
 - 领域记录不携带格式版本，业务 `Version` 保留。可选 HistorySummaries/CommitIndex/Provenance 全 nil 是普通记录，任一出现须闭合；摘要与来源不是权限凭证。当前边界为 wire `2`、snapshot envelope `2`、Task 顶层 protocol `2` / payload_format `1`；旧字节明确拒绝并保留，不自动迁移、重签或重编码。Codec 编码消息元素、游标和显式状态，不编码流端点；普通值中嵌套 channel 的拒绝不变。
 - 根包 `BuildHistoryCompressionBatch` 已实现权威记录重规划、完整精确 CAS 删除、同批 AppliedRevision/CommitIndex 与恢复闭包。`PlanHistoryCompression` 仍只读且 `Executable=false`；首次权威证据物化、distributed 语义压缩/floor/永久 receipt 与指定位置派生回放尚未完成。物理 compact、GC、retention、语义压缩和 Replay 各自独立，见[存储](site/guide/storage.md)。
-- `RunOptions.BeforeStart` 在 Start 前供宿主用 `core/flow` 的 `SubscribeStream` 登记订阅并启动读取任务。Run/Resume 在 Wait 期间持有 Session，读取任务须确认消息或显式停止。
+- `RunOptions.BeforeStart` 在 Start 前供宿主用 `flow` 的 `SubscribeStream` 登记订阅并启动读取任务。Run/Resume 在 Wait 期间持有 Session，读取任务须确认消息或显式停止。
 - 检查点包含编码后的业务输出，并非加密容器。存储访问控制、备份与数据保留由宿主管理。
 
 ## 验证仓库

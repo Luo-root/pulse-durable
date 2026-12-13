@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -18,37 +19,37 @@ func TestPreflightRejectsMissingCodecAndChannelsBeforeBusiness(t *testing.T) {
 			type unregistered struct{ N int }
 			g := testGraph(t, "graph")
 			var body atomic.Int32
-			testAdd(t, g, flow.NewNode("business", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
-			key := flow.NewKey[unregistered]("unregistered")
+			testAdd(t, g, pulse.NewNode("business", "", nil, nil, func(*flow.RunCtx) error { body.Add(1); return nil }))
+			key := pulse.NewKey[unregistered]("unregistered")
 			switch mode {
 			case "unused-input", "pass-through":
-				if err := g.DeclareInput(flow.NewPort(key)); err != nil {
+				if err := g.DeclareInput(pulse.NewPort(key)); err != nil {
 					t.Fatal(err)
 				}
 				if mode == "pass-through" {
-					if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+					if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 						t.Fatal(err)
 					}
 				}
 			case "output":
-				testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, key, unregistered{}) }))
-				if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
+				testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, key, unregistered{}) }))
+				if err := g.DeclareOutput(pulse.NewPort(key)); err != nil {
 					t.Fatal(err)
 				}
 			case "channel":
-				channel := flow.NewKey[chan int]("channel")
-				if err := g.DeclareInput(flow.NewPort(channel)); err != nil {
+				channel := pulse.NewKey[chan int]("channel")
+				if err := g.DeclareInput(pulse.NewPort(channel)); err != nil {
 					t.Fatal(err)
 				}
 			case "child-input":
 				child := testGraph(t, "child")
-				if err := child.DeclareInput(flow.NewPort(key)); err != nil {
+				if err := child.DeclareInput(pulse.NewPort(key)); err != nil {
 					t.Fatal(err)
 				}
-				valid := flow.NewKey[int]("valid")
-				bridge := flow.NewKey[int]("bridge")
-				testAdd(t, child, flow.NewNode("source", "", nil, flow.Provides(valid), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, valid, 1) }))
-				if err := child.DeclareOutput(flow.NewPort(valid)); err != nil {
+				valid := pulse.NewKey[int]("valid")
+				bridge := pulse.NewKey[int]("bridge")
+				testAdd(t, child, pulse.NewNode("source", "", nil, flow.Provides(valid), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, valid, 1) }))
+				if err := child.DeclareOutput(pulse.NewPort(valid)); err != nil {
 					t.Fatal(err)
 				}
 				if err := flow.Sub(g, "mount", "", []flow.SubBind{flow.Out(valid, bridge)}, child); err != nil {
@@ -77,20 +78,20 @@ func TestPreflightRejectsMissingCodecAndChannelsBeforeBusiness(t *testing.T) {
 func TestResumeRootPackageDefinition(t *testing.T) {
 	// 用 Pulse 877a865 和 Durable 6eddca36 对同一声明调用 Inspect 得到的摘要。
 	const original = "5af709df9df3b9516c5e64c06a96400187f3a82af33a3865d97d07497a2d4eaf"
-	input := flow.NewKey[flow.BatchItem[flow.Site]]("input")
-	output := flow.NewKey[pulseerrors.CheckpointScopeFailure]("output")
+	input := pulse.NewKey[flow.BatchItem[flow.Site]]("input")
+	output := pulse.NewKey[fault.CheckpointScopeFailure]("output")
 	var calls atomic.Int32
 	makeGraph := func(description string) *flow.Graph {
 		graph := testGraph(t, "graph")
-		if err := graph.DeclareInput(flow.NewPort(input)); err != nil {
+		if err := graph.DeclareInput(pulse.NewPort(input)); err != nil {
 			t.Fatal(err)
 		}
-		if err := graph.DeclareOutput(flow.NewPort(output)); err != nil {
+		if err := graph.DeclareOutput(pulse.NewPort(output)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, graph, flow.NewNode("sink", description, flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+		testAdd(t, graph, pulse.NewNode("sink", description, flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 			calls.Add(1)
-			return flow.Set(rc, output, pulseerrors.CheckpointScopeFailure{Scope: "saved"})
+			return flow.Set(rc, output, fault.CheckpointScopeFailure{Scope: "saved"})
 		}))
 		return graph
 	}
@@ -99,7 +100,7 @@ func TestResumeRootPackageDefinition(t *testing.T) {
 	if err := RegisterJSON[flow.BatchItem[flow.Site]](codecs, "input", "1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := RegisterJSON[pulseerrors.CheckpointScopeFailure](codecs, "output", "1"); err != nil {
+	if err := RegisterJSON[fault.CheckpointScopeFailure](codecs, "output", "1"); err != nil {
 		t.Fatal(err)
 	}
 	var in flow.Inputs
@@ -111,7 +112,7 @@ func TestResumeRootPackageDefinition(t *testing.T) {
 	if err != nil || prepared.Definition == original {
 		t.Fatalf("current definition: %s %v", prepared.Definition, err)
 	}
-	keys := flow.NewRegistry()
+	keys := pulse.NewRegistry()
 	flow.MustRegisterKey(keys, input)
 	decoded, err := DecodeInputs(ctx, graph, codecs, keys, prepared.Payload)
 	if err != nil {
@@ -159,14 +160,14 @@ func TestResumeRootPackageDefinition(t *testing.T) {
 
 func TestRootPackageTypeTag(t *testing.T) {
 	contract := reflect.TypeFor[interface {
-		Inspect(...pulseerrors.SkipError) *pulseerrors.CheckpointScopeFailure
+		Inspect(...fault.SkipError) *fault.CheckpointScopeFailure
 	}]()
 	const method = `interface { Inspect(...errors.SkipError) *errors.CheckpointScopeFailure }`
 	if got := rootPackageTypeTag(method, contract); got != `interface { Inspect(...pulse.SkipError) *pulse.CheckpointScopeFailure }` {
 		t.Fatalf("method types %q", got)
 	}
 	const container = `map[errors.CheckpointScopeFailure][]*errors.SkipError`
-	typ := reflect.TypeFor[map[pulseerrors.CheckpointScopeFailure][]*pulseerrors.SkipError]()
+	typ := reflect.TypeFor[map[fault.CheckpointScopeFailure][]*fault.SkipError]()
 	if got := rootPackageTypeTag(container, typ); got != `map[pulse.CheckpointScopeFailure][]*pulse.SkipError` {
 		t.Fatalf("map elements %q", got)
 	}
@@ -189,17 +190,17 @@ func TestRootPackageTypeTag(t *testing.T) {
 
 func TestResumeRejectsInputVersionDefinitionAndCodecDrift(t *testing.T) {
 	type value int
-	input, output := flow.NewKey[value]("in"), flow.NewKey[value]("out")
+	input, output := pulse.NewKey[value]("in"), pulse.NewKey[value]("out")
 	var calls atomic.Int32
 	makeGraph := func(description string) *flow.Graph {
 		g := testGraph(t, "graph")
-		if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+		if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
 			t.Fatal(err)
 		}
-		if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
+		if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
 			t.Fatal(err)
 		}
-		testAdd(t, g, flow.NewNode("work", description, flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+		testAdd(t, g, pulse.NewNode("work", description, flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
 			calls.Add(1)
 			v, err := flow.Get(rc, input)
 			if err != nil {
@@ -261,10 +262,10 @@ func TestCorruptRecordsFailBeforeEventsOrBusiness(t *testing.T) {
 			store := NewMemoryStore()
 			rt := testRuntime(t, store, NewCodecs())
 			g := testGraph(t, "graph")
-			first, last := flow.NewKey[int]("first"), flow.NewKey[int]("last")
+			first, last := pulse.NewKey[int]("first"), pulse.NewKey[int]("last")
 			var body, observations, events atomic.Int32
-			testAdd(t, g, flow.NewNode("first", "", nil, flow.Provides(first), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, first, 1) }))
-			testAdd(t, g, flow.NewNode("last", "", flow.Requires(first), flow.Provides(last), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, last, 2) }))
+			testAdd(t, g, pulse.NewNode("first", "", nil, flow.Provides(first), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, first, 1) }))
+			testAdd(t, g, pulse.NewNode("last", "", flow.Requires(first), flow.Provides(last), func(rc *flow.RunCtx) error { body.Add(1); return flow.Set(rc, last, 2) }))
 			if _, err := rt.Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err != nil {
 				t.Fatal(err)
 			}
@@ -323,11 +324,11 @@ func TestCorruptRecordsFailBeforeEventsOrBusiness(t *testing.T) {
 func childChain(t *testing.T, calls *[3]atomic.Int32) (*flow.Graph, flow.Key[int]) {
 	t.Helper()
 	child := testGraph(t, "child", flow.WithoutAspects())
-	one, two, three := flow.NewKey[int]("one"), flow.NewKey[int]("two"), flow.NewKey[int]("three")
-	testAdd(t, child, flow.NewNode("C1", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error { calls[0].Add(1); return flow.Set(rc, one, 1) }))
-	testAdd(t, child, flow.NewNode("C2", "", flow.Requires(one), flow.Provides(two), func(rc *flow.RunCtx) error { calls[1].Add(1); return flow.Set(rc, two, 2) }))
-	testAdd(t, child, flow.NewNode("C3", "", flow.Requires(two), flow.Provides(three), func(rc *flow.RunCtx) error { calls[2].Add(1); return flow.Set(rc, three, 3) }))
-	if err := child.DeclareOutput(flow.NewPort(three)); err != nil {
+	one, two, three := pulse.NewKey[int]("one"), pulse.NewKey[int]("two"), pulse.NewKey[int]("three")
+	testAdd(t, child, pulse.NewNode("C1", "", nil, flow.Provides(one), func(rc *flow.RunCtx) error { calls[0].Add(1); return flow.Set(rc, one, 1) }))
+	testAdd(t, child, pulse.NewNode("C2", "", flow.Requires(one), flow.Provides(two), func(rc *flow.RunCtx) error { calls[1].Add(1); return flow.Set(rc, two, 2) }))
+	testAdd(t, child, pulse.NewNode("C3", "", flow.Requires(two), flow.Provides(three), func(rc *flow.RunCtx) error { calls[2].Add(1); return flow.Set(rc, three, 3) }))
+	if err := child.DeclareOutput(pulse.NewPort(three)); err != nil {
 		t.Fatal(err)
 	}
 	return child, three
@@ -339,11 +340,11 @@ func TestChildScopesRecoverPartialAndParentUnconfirmed(t *testing.T) {
 			var calls [3]atomic.Int32
 			child, output := childChain(t, &calls)
 			parent := testGraph(t, "parent")
-			bridged := flow.NewKey[int]("bridged")
+			bridged := pulse.NewKey[int]("bridged")
 			if err := flow.Sub(parent, "mount", "", []flow.SubBind{flow.Out(output, bridged)}, child); err != nil {
 				t.Fatal(err)
 			}
-			if err := parent.DeclareOutput(flow.NewPort(bridged)); err != nil {
+			if err := parent.DeclareOutput(pulse.NewPort(bridged)); err != nil {
 				t.Fatal(err)
 			}
 			store := &faultStore{Store: NewMemoryStore(), after: interrupt == "C2", failure: errors.New("stop at checkpoint"), match: func(r RunRecord) bool {
@@ -403,7 +404,7 @@ func TestParentRetryFailedScopeCannotReviveChildRecords(t *testing.T) {
 	var calls [3]atomic.Int32
 	child, output := childChain(t, &calls)
 	parent := testGraph(t, "parent")
-	bridged := flow.NewKey[int]("bridged")
+	bridged := pulse.NewKey[int]("bridged")
 	var wrappers atomic.Int32
 	outerFailure := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		if err := next(rc); err != nil {
@@ -453,12 +454,12 @@ func TestParentRetryFailedScopeCannotReviveChildRecords(t *testing.T) {
 func TestResumeFailedRootStopsBeforeRestoreOrStart(t *testing.T) {
 	store := NewMemoryStore()
 	g := testGraph(t, "failed-root")
-	output := flow.NewKey[int]("out")
-	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
+	output := pulse.NewKey[int]("out")
+	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
 		t.Fatal(err)
 	}
 	var body, events, starts atomic.Int32
-	testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(output), func(*flow.RunCtx) error {
+	testAdd(t, g, pulse.NewNode("work", "", nil, flow.Provides(output), func(*flow.RunCtx) error {
 		body.Add(1)
 		return errors.New("final business failure")
 	}))
@@ -472,8 +473,8 @@ func TestResumeFailedRootStopsBeforeRestoreOrStart(t *testing.T) {
 	opts.ExecOptions = []flow.ExecOption{flow.WithExecObserver(flow.ObserverFunc{GraphStarted: func(flow.Site) { starts.Add(1) }})}
 	for i := 0; i < 2; i++ {
 		e, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts)
-		var signal *pulseerrors.CheckpointScopeFailure
-		var checkpoint *pulseerrors.CheckpointError
+		var signal *fault.CheckpointScopeFailure
+		var checkpoint *fault.CheckpointError
 		if !errors.As(err, &signal) || signal.Scope != before.RootScope || errors.As(err, &checkpoint) ||
 			e == nil || e.Snapshot().Graph.Status != flow.GraphStatusPending || events.Load() != 0 || starts.Load() != 0 || body.Load() != 1 {
 			t.Fatalf("failed root invented Start/restore/retry: err=%v execution=%v", err, e != nil)
@@ -512,16 +513,16 @@ func TestLegacyFailedStreamValidationPrecedesRepair(t *testing.T) {
 			store := NewMemoryStore()
 			installMemoryFixtureLocked(store, stored)
 			g := testGraph(t, "streams")
-			input, output, value := flow.NewKey[flow.Stream[int]]("input"), flow.NewKey[flow.Stream[int]]("output"), flow.NewKey[int]("value")
+			input, output, value := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("output"), pulse.NewKey[int]("value")
 			var calls atomic.Int32
 			body := func(*flow.RunCtx) error { calls.Add(1); return nil }
-			testAdd(t, g, flow.NewNode("source", "", nil, flow.Provides(input), body))
-			testAdd(t, g, flow.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(value)), body))
-			testAdd(t, g, flow.NewNode("sink", "", flow.Requires(output), nil, body))
+			testAdd(t, g, pulse.NewNode("source", "", nil, flow.Provides(input), body))
+			testAdd(t, g, pulse.NewNode("processor", "", flow.Requires(input), flow.Deps(flow.Provides(output), flow.Provides(value)), body))
+			testAdd(t, g, pulse.NewNode("sink", "", flow.Requires(output), nil, body))
 			var events atomic.Int32
 			opts := RunOptions{RunID: "run", Version: "1", OnEvent: func(Event) error { events.Add(1); return nil }, BeforeStart: func(*flow.Execution) error { calls.Add(1); return nil }}
 			_, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, flow.Inputs{}, opts)
-			var checkpoint *pulseerrors.CheckpointError
+			var checkpoint *fault.CheckpointError
 			if corruption != "none" {
 				wantOperation := "validate restore"
 				if corruption == "partial-evidence" {
@@ -539,7 +540,7 @@ func TestLegacyFailedStreamValidationPrecedesRepair(t *testing.T) {
 					t.Fatal("rejected restore modified stored facts")
 				}
 			} else {
-				var signal *pulseerrors.CheckpointScopeFailure
+				var signal *fault.CheckpointScopeFailure
 				if !errors.As(err, &signal) || errors.As(err, &checkpoint) {
 					t.Fatalf("legacy failure not restored: %v", err)
 				}
@@ -554,8 +555,8 @@ func TestLegacyFailedStreamValidationPrecedesRepair(t *testing.T) {
 func TestWholeChainOuterFailureDoesNotCommit(t *testing.T) {
 	store := NewMemoryStore()
 	g := testGraph(t, "graph")
-	key := flow.NewKey[int]("output")
-	testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) },
+	key := pulse.NewKey[int]("output")
+	testAdd(t, g, pulse.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) },
 		func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 			if err := next(rc); err != nil {
 				return err
@@ -576,14 +577,14 @@ func TestRecoveryEventPanicIsRedactedAndStops(t *testing.T) {
 	rt := testRuntime(t, store, NewCodecs())
 	g := testGraph(t, "graph")
 	var calls atomic.Int32
-	testAdd(t, g, flow.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
+	testAdd(t, g, pulse.NewNode("work", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
 	if _, err := rt.Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err != nil {
 		t.Fatal(err)
 	}
 	opts := testOptions("run")
 	opts.OnEvent = func(Event) error { panic("secret") }
 	_, err := rt.Resume(context.Background(), g, flow.Inputs{}, opts)
-	var checkpoint *pulseerrors.CheckpointError
+	var checkpoint *fault.CheckpointError
 	if !errors.As(err, &checkpoint) || checkpoint.Err.Error() != "durable: recovery event callback panicked" {
 		t.Fatalf("callback panic: %v", err)
 	}
@@ -603,8 +604,8 @@ func TestCodecDecodeWrongTypeFailsClosedAtCommit(t *testing.T) {
 	}
 	store := NewMemoryStore()
 	g := testGraph(t, "graph")
-	key := flow.NewKey[int]("out")
-	testAdd(t, g, flow.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) }))
+	key := pulse.NewKey[int]("out")
+	testAdd(t, g, pulse.NewNode("work", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 1) }))
 	if _, err := testRuntime(t, store, codecs).Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 		t.Fatal("nil scalar decode accepted")
 	}
@@ -644,7 +645,7 @@ func TestLoadErrorsAreNotNotFoundAndReleaseSession(t *testing.T) {
 			store := loadErrorStore{Store: base, err: errors.New("private record bytes"), panicLoad: panicLoad}
 			g := testGraph(t, "graph")
 			var calls atomic.Int32
-			testAdd(t, g, flow.NewNode("business", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
+			testAdd(t, g, pulse.NewNode("business", "", nil, nil, func(*flow.RunCtx) error { calls.Add(1); return nil }))
 			if _, err := testRuntime(t, store, NewCodecs()).Run(context.Background(), g, flow.Inputs{}, testOptions("run")); err == nil {
 				t.Fatal("load error ignored")
 			}
@@ -700,15 +701,15 @@ func TestResumeFixedFormatOneRecord(t *testing.T) {
 	}
 	store := NewMemoryStore()
 	installMemoryFixtureLocked(store, record)
-	g, err := flow.New("legacy-format-one", "旧格式完整节点恢复")
+	g, err := pulse.New("legacy-format-one", "旧格式完整节点恢复")
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := flow.NewKey[int]("answer")
-	if err := g.DeclareOutput(flow.NewPort(answer)); err != nil {
+	answer := pulse.NewKey[int]("answer")
+	if err := g.DeclareOutput(pulse.NewPort(answer)); err != nil {
 		t.Fatal(err)
 	}
-	testAdd(t, g, flow.NewNode("source", "生成原始格式fixture", nil, flow.Provides(answer), func(*flow.RunCtx) error { t.Error("confirmed legacy source reran"); return nil }))
+	testAdd(t, g, pulse.NewNode("source", "生成原始格式fixture", nil, flow.Provides(answer), func(*flow.RunCtx) error { t.Error("confirmed legacy source reran"); return nil }))
 	e, err := testRuntime(t, store, NewCodecs()).Resume(context.Background(), g, flow.Inputs{}, RunOptions{RunID: record.RunID, Version: record.Version})
 	if err != nil {
 		t.Fatal(err)

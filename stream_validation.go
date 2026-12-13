@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func equalValue(a, b ValueRecord) bool { return reflect.DeepEqual(a, b) }

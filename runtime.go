@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // AttrRunID 是稳定 Durable 运行身份的观测属性键，值来自 RunOptions.RunID。
@@ -69,7 +69,7 @@ func (r *Runtime) Run(ctx context.Context, g *flow.Graph, in flow.Inputs, opts R
 // 对 Pulse 旧根包的类型名按完整声明复核；继续提交时沿用原记录的定义摘要。
 // 仅中断、宿主取消或可靠失败留下的 active 尝试可继续；最终真实失败的根尝试
 // 已耗尽该 RunID 的预算，Resume 不为它分配新预算。
-// 根图已有最终业务失败时返回 *pulseerrors.CheckpointScopeFailure；返回的 Execution
+// 根图已有最终业务失败时返回 *fault.CheckpointScopeFailure；返回的 Execution
 // 尚未 Start，不发恢复事件或调用 BeforeStart，ReadOutput 不提供结果。
 func (r *Runtime) Resume(ctx context.Context, g *flow.Graph, in flow.Inputs, opts RunOptions) (*flow.Execution, error) {
 	return r.execute(ctx, g, in, opts, true)
@@ -265,7 +265,7 @@ func checkpointError(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return &pulseerrors.CheckpointError{Operation: op, Err: err}
+	return &fault.CheckpointError{Operation: op, Err: err}
 }
 
 func acquire(store Store, ctx context.Context, runID string) (session Session, err error) {

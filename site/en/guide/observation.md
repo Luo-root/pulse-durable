@@ -1,6 +1,6 @@
 # Observation and stable run identity
 
-This page explains how to distinguish a fresh retry from recovery of an unfinished attempt. Import `github.com/Luo-root/pulse/core/flow` as `flow` for the observation interfaces. Records and sinks live in `github.com/Luo-root/pulse/observe`. See [Installation](installation.md) for the matching dependencies.
+Logs can distinguish a fresh retry from recovery of an unfinished attempt. Import `github.com/Luo-root/pulse/flow` for the observation interfaces and `github.com/Luo-root/pulse/observe` for records and sinks. See [Installation](installation.md) for the matching dependencies.
 
 ## Distinguish runs, processes and attempts
 

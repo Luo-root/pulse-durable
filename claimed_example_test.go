@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 协调器的真实会话实现 RunID 和受栅栏保护的 Load/Save。此
@@ -23,7 +24,7 @@ func ExampleRuntime_RunClaimed() {
 	runtime, _ := durable.New(store, durable.NewCodecs())
 	session, _ := store.Acquire(ctx, "invoice-42")
 	defer session.Close() // 在调用方作出终态决策后执行，而非在 Runtime 内部执行
-	graph, _ := flow.New("invoice", "")
+	graph, _ := pulse.New("invoice", "")
 	_, outcome, err := runtime.RunClaimed(ctx, boundSession{session, "invoice-42"}, graph, flow.Inputs{}, durable.RunOptions{RunID: "invoice-42", Version: "v1"})
 	if err != nil {
 		panic(err)

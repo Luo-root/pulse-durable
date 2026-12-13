@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"sort"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // streamHeader 有意排除 Pending：消息使用独立键。

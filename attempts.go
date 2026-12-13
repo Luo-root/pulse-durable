@@ -8,8 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type runState struct {
@@ -74,7 +74,7 @@ func checkCheckpointContext(ctx context.Context) error {
 		return fmt.Errorf("durable: nil checkpoint context")
 	}
 	if ctx.Err() != nil {
-		return &pulseerrors.CheckpointNotStarted{}
+		return &fault.CheckpointNotStarted{}
 	}
 	return nil
 }

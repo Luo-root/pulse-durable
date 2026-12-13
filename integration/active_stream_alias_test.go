@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestActiveStreamAliasRecoveryAcrossProcessExit(t *testing.T) {
@@ -153,23 +154,23 @@ func TestActiveStreamAliasProcessHelper(t *testing.T) {
 
 func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStreamAliasGates) *flow.Graph {
 	t.Helper()
-	graph, err := flow.New("active-stream-alias", "先确认空透传子图，再续读活跃来源")
+	graph, err := pulse.New("active-stream-alias", "先确认空透传子图，再续读活跃来源")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := flow.New("empty-pass-through", "只绑定同一个流入口和出口")
+	child, err := pulse.New("empty-pass-through", "只绑定同一个流入口和出口")
 	if err != nil {
 		t.Fatal(err)
 	}
-	original, alias := flow.NewKey[flow.Stream[int]]("original"), flow.NewKey[flow.Stream[int]]("alias")
-	inlet := flow.NewKey[flow.Stream[int]]("inlet")
-	if err := child.DeclareInput(flow.NewPort(inlet)); err != nil {
+	original, alias := pulse.NewKey[flow.Stream[int]]("original"), pulse.NewKey[flow.Stream[int]]("alias")
+	inlet := pulse.NewKey[flow.Stream[int]]("inlet")
+	if err := child.DeclareInput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(flow.NewPort(inlet)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(inlet)); err != nil {
 		t.Fatal(err)
 	}
-	if err := graph.Add(flow.NewNode("source", "可续读的实际来源", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
+	if err := graph.Add(pulse.NewNode("source", "可续读的实际来源", nil, flow.Provides(original), func(rc *flow.RunCtx) error {
 		logCall(dir, "source")
 		if phase == "resume" {
 			close(gates.sourceReady)
@@ -220,15 +221,15 @@ func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStream
 	// 活跃外层挂载延迟子节点恢复，直到源的根
 	// Attempt 已开启。否则别名被阻塞的 Save 可能通过
 	// Durable 串行化的 Attempt 钩子，阻止源进入节点体。
-	bridge, err := flow.New("active-alias-bridge", "在根来源就绪后恢复子图别名")
+	bridge, err := pulse.New("active-alias-bridge", "在根来源就绪后恢复子图别名")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridgeIn, bridgeOut := flow.NewKey[flow.Stream[int]]("bridge-in"), flow.NewKey[flow.Stream[int]]("bridge-out")
-	if err := bridge.DeclareInput(flow.NewPort(bridgeIn)); err != nil {
+	bridgeIn, bridgeOut := pulse.NewKey[flow.Stream[int]]("bridge-in"), pulse.NewKey[flow.Stream[int]]("bridge-out")
+	if err := bridge.DeclareInput(pulse.NewPort(bridgeIn)); err != nil {
 		t.Fatal(err)
 	}
-	if err := bridge.DeclareOutput(flow.NewPort(bridgeOut)); err != nil {
+	if err := bridge.DeclareOutput(pulse.NewPort(bridgeOut)); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.Sub(bridge, "mount", "空子图纯流透传", []flow.SubBind{
@@ -250,7 +251,7 @@ func activeStreamAliasGraph(t *testing.T, dir, phase string, gates *activeStream
 	}, bridge, startBridge); err != nil {
 		t.Fatal(err)
 	}
-	if err := graph.Add(flow.NewNode("sink", "别名与来源共用读取组", flow.Requires(original, alias), nil, func(rc *flow.RunCtx) error {
+	if err := graph.Add(pulse.NewNode("sink", "别名与来源共用读取组", flow.Requires(original, alias), nil, func(rc *flow.RunCtx) error {
 		logCall(dir, "sink")
 		a, err := flow.Get(rc, original)
 		if err != nil {

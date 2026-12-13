@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func messageIndexFixture(t *testing.T, count int) (*runState, *deltaTestStore) {

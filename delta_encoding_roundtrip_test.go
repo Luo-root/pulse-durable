@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 此小型合成测试仍可检查协议边界值；其名称

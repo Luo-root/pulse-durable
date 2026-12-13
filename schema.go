@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 type location struct{ graph, path string }
@@ -195,7 +195,7 @@ func rootPackageTypeTag(tag string, typ reflect.Type) string {
 		if len(errorTypes) > 0 && token == "errors."+errorTypes[0].Name() {
 			errType := errorTypes[0]
 			errorTypes = errorTypes[1:]
-			if errType.PkgPath() == reflect.TypeFor[pulseerrors.SkipError]().PkgPath() {
+			if errType.PkgPath() == reflect.TypeFor[fault.SkipError]().PkgPath() {
 				return "pulse." + errType.Name()
 			}
 		}
@@ -206,7 +206,7 @@ func rootPackageTypeTag(tag string, typ reflect.Type) string {
 // 短名可能来自其他同名包。按匿名容器的打印顺序关联真实类型，具名类型只展示自身。
 func appendErrorTypes(out []reflect.Type, typ reflect.Type) []reflect.Type {
 	if typ.Name() != "" {
-		if typ.PkgPath() == reflect.TypeFor[pulseerrors.SkipError]().PkgPath() || strings.HasPrefix(typ.String(), "errors.") {
+		if typ.PkgPath() == reflect.TypeFor[fault.SkipError]().PkgPath() || strings.HasPrefix(typ.String(), "errors.") {
 			return append(out, typ)
 		}
 		return out

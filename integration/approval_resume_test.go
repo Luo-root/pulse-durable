@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Luo-root/pulse"
 	durable "github.com/Luo-root/pulse-durable"
 	"github.com/Luo-root/pulse-durable/filestore"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 应用保存等待事实并取消本轮；另一个进程审批后用同一 RunID 恢复。
@@ -97,11 +98,11 @@ func approvalProcess(t *testing.T, role, dir string) {
 		_, writeErr := file.WriteString("call\n")
 		return errors.Join(writeErr, file.Close())
 	}
-	artifact, result := flow.NewKey[string]("artifact"), flow.NewKey[string]("result")
-	g, err := flow.New("approval-composition", "宿主等待协议与切面重入", flow.WithMaxRunning(1))
+	artifact, result := pulse.NewKey[string]("artifact"), pulse.NewKey[string]("result")
+	g, err := pulse.New("approval-composition", "宿主等待协议与切面重入", flow.WithMaxRunning(1))
 	approvalOK(t, err)
-	approvalOK(t, g.DeclareOutput(flow.NewPort(result)))
-	approvalOK(t, g.Add(flow.NewNode("build", "已确认构建只运行一次", nil, flow.Provides(artifact), func(rc *flow.RunCtx) error {
+	approvalOK(t, g.DeclareOutput(pulse.NewPort(result)))
+	approvalOK(t, g.Add(pulse.NewNode("build", "已确认构建只运行一次", nil, flow.Provides(artifact), func(rc *flow.RunCtx) error {
 		if err := count("build"); err != nil {
 			return err
 		}
@@ -131,7 +132,7 @@ func approvalProcess(t *testing.T, role, dir string) {
 		}
 		return next(rc)
 	}
-	approvalOK(t, g.Add(flow.NewNode("deploy", "批准后执行", flow.Requires(artifact), flow.Provides(result), func(rc *flow.RunCtx) error {
+	approvalOK(t, g.Add(pulse.NewNode("deploy", "批准后执行", flow.Requires(artifact), flow.Provides(result), func(rc *flow.RunCtx) error {
 		value, err := flow.Get(rc, artifact)
 		if err != nil {
 			return err
@@ -163,11 +164,11 @@ func approvalProcess(t *testing.T, role, dir string) {
 }
 
 func TestBusinessWaitingErrorDoesNotSuspendRun(t *testing.T) {
-	g, err := flow.New("waiting-error", "普通错误不能代替宿主取消协议")
+	g, err := pulse.New("waiting-error", "普通错误不能代替宿主取消协议")
 	approvalOK(t, err)
 	waiting := errors.New("still waiting")
 	gateCalls, bodyCalls := 0, 0
-	approvalOK(t, g.Add(flow.NewNode("work", "业务错误消耗根尝试", nil, nil, func(*flow.RunCtx) error {
+	approvalOK(t, g.Add(pulse.NewNode("work", "业务错误消耗根尝试", nil, nil, func(*flow.RunCtx) error {
 		bodyCalls++
 		return nil
 	}, func(*flow.RunCtx, func(*flow.RunCtx) error) error {

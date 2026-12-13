@@ -1,6 +1,6 @@
 # 安装
 
-Pulse Durable 需要 Go 1.26 或更高版本。这里列出可下载的开发依赖和当前源码的接入方式。正式版本见 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)。
+Pulse Durable 需要 Go 1.26 或更高版本。本页说明如何运行当前源码的示例。安装已发布版本时，请使用对应标签下的文档。 [GitHub Releases](https://github.com/Luo-root/pulse-durable/releases)
 
 ## 1. 检查前置条件
 
@@ -12,7 +12,7 @@ go version
 
 ## 2. 使用配对源码
 
-当前教程从 `github.com/Luo-root/pulse/core/flow` 构造工作流。将配对的 Pulse 和 Durable 源码放在示例目录的同一父目录，目录名分别为 `pulse` 和 `pulse-durable`。已有工作区可通过 `go work use` 加入相同目录。
+将 Pulse 和 Durable 源码放在示例目录的同一父目录，目录名分别为 `pulse` 和 `pulse-durable`。Durable 根模块的 `go.mod` 指定 Pulse `v0.5.3-0.20261212135431-a1382a5eaf95`，对应提交 `a1382a5eaf95`。已有工作区可通过 `go work use` 加入相同目录。 [根模块依赖](https://github.com/Luo-root/pulse-durable/blob/main/go.mod)
 
 ```sh
 mkdir durable-quickstart
@@ -45,7 +45,7 @@ SQLite、PostgreSQL 和 Distributed 教程还需要将各自的子模块加入 `
 
 ### 迁移已有运行
 
-在旧记录副本上用相同的业务版本、输入和 Codec 验证 `Resume`。对于 `Payload[pulse.Site]` 等引用了旧根包类型的键，`Resume` 和 `ResumeClaimed` 会在当前定义指纹失配时重建整张图的旧指纹。匹配成功后，追加提交沿用该记录的 `Definition`、根作用域与修订链。未知定义、真实接线变化、业务版本、输入或 Codec 身份变化仍返回 `ErrConflict`。
+当前代码使用 `Payload[flow.Site]`，历史声明可能写作 `Payload[pulse.Site]`。旧记录和 YAML 中的类型标签参与身份校验，应保留原值。先在记录副本上用相同的业务版本、输入和 Codec 验证 `Resume`。当前定义指纹失配时，`Resume` 和 `ResumeClaimed` 会按已知的类型移包规则重建整张图的旧指纹。匹配成功后，追加提交沿用该记录的 `Definition`、根作用域与修订链。未知定义、真实接线变化、业务版本、输入或 Codec 身份变化仍返回 `ErrConflict`。
 
 `Inspect`、`Prepare` 和新建运行使用当前定义。回退时按记录原有定义选择配套的程序和配置，先验证目标程序能读取该记录。分布式任务按提交时的完整路由匹配，旧任务需要支持原路由的 Worker。保留对应 Worker 直到这些任务完成。 [旧记录验收 #163](https://github.com/Luo-root/pulse-durable/issues/163)
 
@@ -57,24 +57,7 @@ SQLite、PostgreSQL 和 Distributed 教程还需要将各自的子模块加入 `
 go get github.com/Luo-root/pulse-durable@v0.1.0
 ```
 
-### 此前的开发版本
-
-以下公开开发提交可用于验证此前的根模块组合。
-
-```sh
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261210105757-12e37e1e443a github.com/Luo-root/pulse@v0.5.3-0.20261210130735-b6a8c0962c4c
-```
-
-此前验证的子模块开发版本可在独立项目中配合原有依赖和对应提交的示例使用。
-
-```sh
-go get github.com/Luo-root/pulse-durable@v0.1.1-0.20261108162459-ccc90d4b53c3
-go get github.com/Luo-root/pulse-durable/sqlitestore@v0.1.1-0.20261108164227-4babad07420f
-go get github.com/Luo-root/pulse-durable/postgresstore@v0.1.1-0.20261108164227-4babad07420f
-go get github.com/Luo-root/pulse-durable/distributed@v0.0.0-20261108164227-4babad07420f
-```
-
-根和子模块分别发布。当前使用见 [SQLite](sqlite.md)、[PostgreSQL](postgresql.md) 与[分布式入口](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README.md)。
+根模块与子模块分别发布。复现此前的开发组合时，请使用对应提交的依赖和示例。 [历史安装页](https://github.com/Luo-root/pulse-durable/blob/5ebc1410845a04e5327047d28e568b0f11ed267b/site/guide/installation.md) · [SQLite](sqlite.md) · [PostgreSQL](postgresql.md) · [分布式入口](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README.md)
 
 ## 3. 核对依赖
 
@@ -105,14 +88,17 @@ GOWORK=off go list -m github.com/Luo-root/pulse-durable github.com/Luo-root/puls
 
 ## 4. 选择导入包
 
-以下为导入片段，不是完整程序：
+使用 `pulse.New`、`pulse.NewNode`、`pulse.NewKey`、`pulse.NewPort` 和 `pulse.NewRegistry` 创建对象。工作流类型、节点读写与运行操作用 `flow`，持久化和恢复用 `durable`。快速开始示例导入以下三个包。
 
 ```go
 import (
+    "github.com/Luo-root/pulse"
     durable "github.com/Luo-root/pulse-durable"
-    flow "github.com/Luo-root/pulse/core/flow"
+    "github.com/Luo-root/pulse/flow"
 )
 ```
+
+检查 `*fault.CheckpointError` 等共享错误时，再导入 `github.com/Luo-root/pulse/fault`。Durable 的运行冲突用 `durable.ErrConflict` 判断。 [错误处理](../reference/errors.md)
 
 `durable.NewMemoryStore()` 用于进程内示例。本机持久存储可以选择 `filestore` 或 [SQLite](sqlite.md)，数据库存储见 [PostgreSQL](postgresql.md)。
 
